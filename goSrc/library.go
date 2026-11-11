@@ -1,0 +1,138 @@
+package main
+
+import (
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"strings"
+)
+
+type SpotifyLibraryTrack struct {
+	AddedAt string `json:"added_at"`
+	Track   struct {
+		Name  string `json:"name"`
+		URI   string `json:"uri"`
+		ID    string `json:"id"`
+		Album struct {
+			Name         string `json:"name"`
+			ExternalURLs struct {
+				Spotify string `json:"spotify"`
+			} `json:"external_urls"`
+		} `json:"album"`
+		Artists []struct {
+			Name         string `json:"name"`
+			ExternalURLs struct {
+				Spotify string `json:"spotify"`
+			} `json:"external_urls"`
+		} `json:"artists"`
+		ExternalURLs struct {
+			Spotify string `json:"spotify"`
+		} `json:"external_urls"`
+	} `json:"track"`
+}
+
+type AzureExportLibraryTrack struct {
+	AddedAt   string `json:"AddedAt"`
+	Name      string `json:"Name"`
+	TrackURL  string `json:"TrackURL"`
+	Artist    string `json:"Artist"`
+	ArtistURL string `json:"ArtistURL"`
+	Album     string `json:"Album"`
+	AlbumURL  string `json:"AlbumURL"`
+	ID        string `json:"id"`
+}
+
+// Map Spotify API entity to Azure export entity
+func (t SpotifyLibraryTrack) ToExportFormat() AzureExportLibraryTrack {
+	var artistNames, artistURLs []string
+	for _, artist := range t.Track.Artists {
+		artistNames = append(artistNames, artist.Name)
+		artistURLs = append(artistURLs, artist.ExternalURLs.Spotify)
+	}
+
+	return AzureExportLibraryTrack{
+		AddedAt:   t.AddedAt,
+		Name:      t.Track.Name,
+		TrackURL:  t.Track.URI,
+		Artist:    strings.Join(artistNames, ", "),
+		ArtistURL: strings.Join(artistURLs, ", "),
+		Album:     t.Track.Album.Name,
+		AlbumURL:  t.Track.Album.ExternalURLs.Spotify,
+		ID:        t.Track.ID,
+	}
+}
+
+func LibrarySpotifyFetch(ctx context.Context, accessToken string, pagination bool) ([]SpotifyLibraryTrack, error) {
+	var endpoint = "me/tracks"
+
+	slog.InfoContext(ctx, "Fetching Spotify library tracks", "url", endpoint)
+
+	response, err := InvokeSpotifyApiRequest[SpotifyLibraryTrack](ctx, accessToken, "GET", endpoint, nil, nil, pagination)
+	if err != nil {
+		return nil, fmt.Errorf("fetching Spotify library tracks: %w", err)
+	}
+
+	slog.InfoContext(ctx, "Successfully retrieved Spotify library tracks", "href", response.Href, "limit", response.Limit, "offset", response.Offset, "total", response.Total)
+	tracks := response.Items
+
+	return tracks, nil
+}
+
+func LibraryGenerateCsv(ctx context.Context, tracks []SpotifyLibraryTrack) (string, error) {
+	slog.DebugContext(ctx, "Generating CSV from Spotify track data.")
+
+	var csvBuilder strings.Builder
+	writer := csv.NewWriter(&csvBuilder)
+
+	if err := writer.Write([]string{
+		"AddedAt", "Name", "TrackUrl", "Artist", "ArtistUrl", "Album", "AlbumUrl", "id",
+	}); err != nil {
+		return "", fmt.Errorf("writing CSV header: %w", err)
+	}
+
+	for _, track := range tracks {
+		row := track.ToExportFormat()
+
+		if err := writer.Write([]string{
+			row.AddedAt,
+			row.Name,
+			row.TrackURL,
+			row.Artist,
+			row.ArtistURL,
+			row.Album,
+			row.AlbumURL,
+			row.ID,
+		}); err != nil {
+			return "", fmt.Errorf("writing CSV row: %w", err)
+		}
+	}
+
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		return "", fmt.Errorf("flushing CSV writer: %w", err)
+	}
+
+	return csvBuilder.String(), nil
+}
+
+func LibraryGenerateCosmosDocuments(ctx context.Context, tracks []SpotifyLibraryTrack) ([]CosmosDocument, error) {
+	slog.DebugContext(ctx, "Generating Cosmos documents from Spotify track data.")
+
+	documents := make([]CosmosDocument, 0, len(tracks))
+	for _, track := range tracks {
+		if track.Track.ID == "" {
+			return nil, fmt.Errorf("cannot generate Cosmos document for Spotify library track without an ID")
+		}
+
+		body, err := json.Marshal(track.ToExportFormat())
+		if err != nil {
+			return nil, fmt.Errorf("marshalling Spotify library track %q to JSON: %w", track.Track.ID, err)
+		}
+
+		documents = append(documents, CosmosDocument{ID: track.Track.ID, Body: body})
+	}
+
+	return documents, nil
+}
