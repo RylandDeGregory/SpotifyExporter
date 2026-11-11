@@ -83,6 +83,30 @@ Provide the **Spotify Client Id**, **Spotify Client Secret**, and **Spotify Refr
 
 The Function App integrates with a delegated subnet that has Storage and Key Vault service endpoints. Both services default-deny network access and allow the integration subnet. Service endpoints keep traffic on the Azure backbone and avoid private endpoint charges, but the services retain public DNS endpoints.
 
+## Local Development
+
+Start the local Azure emulators from the repository root:
+
+```sh
+docker compose up -d
+```
+
+This stack runs both the Linux Cosmos DB vNext emulator and Azurite for local Blob, Queue, and Table storage:
+
+* Cosmos DB emulator: `http://localhost:8081`
+* Cosmos DB Data Explorer: `http://localhost:1234`
+* Azurite Blob service: `http://127.0.0.1:10000`
+* Azurite Queue service: `http://127.0.0.1:10001`
+* Azurite Table service: `http://127.0.0.1:10002`
+
+With the emulators running, start the Functions host locally:
+
+```sh
+func start
+```
+
+This uses the local settings for the Functions host, which point at the local Cosmos emulator and the Azurite-backed storage configuration for development. Stop the stack with `docker compose down`. To remove the stored emulator data as well, use `docker compose down -v`.
+
 ### What gets deployed
 
 The infrastructure is defined in [infra/main.bicep](infra/main.bicep), which orchestrates multiple focused modules:
