@@ -6,9 +6,9 @@
             "label": "func: host start",
             "command": "host start",
             "options": {
-                "cwd": "${workspaceFolder}/src"
+                "cwd": "${workspaceFolder}/SpotifyExporter"
             },
-            "problemMatcher": "$func-powershell-watch",
+            "problemMatcher": "$func-golang-watch",
             "isBackground": true
         }
     ]

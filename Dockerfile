@@ -1,9 +1,22 @@
-# Azure Functions PowerShell base image.
-# Available tags: https://mcr.microsoft.com/en-us/artifact/mar/azure-functions/powershell/tags
-FROM mcr.microsoft.com/azure-functions/powershell:4.1052.200-1-powershell7.6@sha256:85b2e9bbbbb20238137d2566c258e56b5072c18e997f91d8dc217d73edc7e0b5
+# Azure Functions Flex Consumption Go worker-only container.
+# The Functions host runs outside the image.
+# See: https://aka.ms/flex-container-blog
+FROM golang:1.27-trixie AS build
 
-# The Functions host loads the app from this path inside the container.
-ENV AzureWebJobsScriptRoot=/home/site/wwwroot \
-    AzureFunctionsJobHost__Logging__Console__IsEnabled=true
+WORKDIR /src
 
-COPY src/ /home/site/wwwroot/
+COPY SpotifyExporter/go.mod SpotifyExporter/go.sum ./
+RUN go mod download
+
+COPY SpotifyExporter/*.go ./
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/app .
+
+FROM gcr.io/distroless/static-debian13:nonroot
+
+WORKDIR /home/site/wwwroot
+COPY --from=build --chmod=0555 /out/app ./app
+COPY SpotifyExporter/host.json ./host.json
+
+USER 65532:65532
+ENTRYPOINT ["/home/site/wwwroot/app"]

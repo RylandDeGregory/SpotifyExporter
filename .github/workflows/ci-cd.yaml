@@ -5,31 +5,76 @@ on:
     branches:
       - master
     paths:
-      - 'src/**'
-      - 'infra/**'
       - '.github/workflows/ci-cd.yaml'
+      - 'infra/**'
+      - 'SpotifyExporter/**'
+  pull_request:
+    branches:
+      - master
+    paths:
+      - '.github/workflows/ci-cd.yaml'
+      - 'infra/**'
+      - 'SpotifyExporter/**'
   workflow_dispatch:
 
-permissions:
-  contents: read
+env:
+  AZ_FUNC_CLI_VERSION: 4.16.1
+  GO_VERSION: 1.27.4
 
 jobs:
+  build:
+    name: Build deployment artifacts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # 7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: SpotifyExporter/go.sum
+
+      - name: Run Go tests
+        working-directory: SpotifyExporter
+        run: go test ./...
+
+      - name: Compile bicep template
+        run: bicep build infra/main.bicep --outfile infra/main.json
+
+      - name: Install Azure Functions Core Tools
+        run: npm install -g azure-functions-core-tools@${{ env.AZ_FUNC_CLI_VERSION }} --unsafe-perm true
+
+      - name: Create Go functions deployment package
+        working-directory: SpotifyExporter
+        run: func pack --output ..
+
+      - name: Upload deployment artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: deployment-artifacts
+          path: |
+            infra/main.json
+            SpotifyExporter.zip
+          if-no-files-found: error
+          retention-days: 7
+
   deploy:
     name: Deploy to Flex Consumption
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Compile infrastructure
-        run: bicep build infra/main.bicep --outfile infra/main.json
-
-      - name: Create deployment package
-        working-directory: src
-        run: zip -r ../function-app.zip . -x 'local.settings.json' '*.DS_Store'
+      - name: Download deployment artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: deployment-artifacts
+          path: artifacts
 
       - name: Sign in to Azure with OIDC
         uses: azure/login@532459ea530d8321f2fb9bb10d1e0bcf23869a43 # v3.0.0
@@ -44,7 +89,7 @@ jobs:
           scope: resourcegroup
           subscriptionId: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           resourceGroupName: ${{ secrets.AZURE_RESOURCE_GROUP }}
-          template: infra/main.json
+          template: artifacts/infra/main.json
           parameters: >
             uniqueSuffix=${{ secrets.AZURE_UNIQUE_SUFFIX }}
             githubBranch=${{ github.ref_name }}
@@ -59,5 +104,5 @@ jobs:
         uses: Azure/functions-action@bc63708cc6539760eea18d8a7de4ce8ef5fdf593 # v1.5.6
         with:
           app-name: func-spotifyexp-${{ secrets.AZURE_UNIQUE_SUFFIX }}
-          package: function-app.zip
+          package: artifacts/SpotifyExporter.zip
           sku: flexconsumption

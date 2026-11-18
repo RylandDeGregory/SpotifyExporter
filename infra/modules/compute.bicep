@@ -96,8 +96,8 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
         instanceMemoryMB: instanceMemoryMB
       }
       runtime: {
-        name: 'powershell'
-        version: '7.6'
+        name: 'go'
+        version: '1.0'
       }
     }
   }
