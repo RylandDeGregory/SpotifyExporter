@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"time"
+	"os"
 
 	"github.com/azure/azure-functions-golang-worker/sdk/bindings"
 )
 
-func GreetUserHandler(w http.ResponseWriter, r *http.Request) {
+// greetUserHandler greets the user with their Spotify profile information.
+func greetUserHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	slog.InfoContext(
 		ctx,
@@ -18,7 +19,7 @@ func GreetUserHandler(w http.ResponseWriter, r *http.Request) {
 		"path", r.URL.Path,
 	)
 
-	accessToken, err := GetSpotifyAccessToken(ctx)
+	accessToken, err := getSpotifyAccessToken(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "Error getting Spotify access token", "error", err)
 		w.WriteHeader(http.StatusInternalServerError)
@@ -26,7 +27,7 @@ func GreetUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	profile, err := GetSpotifyUserProfile(ctx, accessToken)
+	profile, err := getSpotifyUserProfile(ctx, accessToken)
 	if err != nil {
 		slog.ErrorContext(ctx, "Error getting Spotify user profile", "error", err)
 		w.WriteHeader(http.StatusInternalServerError)
@@ -38,7 +39,11 @@ func GreetUserHandler(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("Hello, " + profile.DisplayName + "! Your Spotify ID is: " + profile.ID))
 }
 
-func GetLibraryHandler(w http.ResponseWriter, r *http.Request) {
+// getLibraryHandler returns the user's Spotify library tracks.
+//
+// It supports pagination, CSV or JSON output, and optional export to Azure Blob
+// Storage or Azure Cosmos DB.
+func getLibraryHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	slog.InfoContext(
 		ctx,
@@ -56,7 +61,7 @@ func GetLibraryHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	accessToken, err := GetSpotifyAccessToken(ctx)
+	accessToken, err := getSpotifyAccessToken(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "getting Spotify access token", "error", err)
 		w.WriteHeader(http.StatusInternalServerError)
@@ -64,7 +69,7 @@ func GetLibraryHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tracks, err := LibrarySpotifyFetch(ctx, accessToken, pagination)
+	tracks, err := fetchLibrary(ctx, accessToken, pagination)
 	if err != nil {
 		slog.ErrorContext(ctx, "getting Spotify library tracks", "error", err)
 		w.WriteHeader(http.StatusInternalServerError)
@@ -75,7 +80,7 @@ func GetLibraryHandler(w http.ResponseWriter, r *http.Request) {
 	output := []byte{}
 	switch outputFormat {
 	case "csv":
-		csv, err := LibraryGenerateCsv(ctx, tracks)
+		csv, err := generateLibraryCSV(ctx, tracks)
 		if err != nil {
 			slog.ErrorContext(ctx, "generating CSV from library tracks", "error", err)
 			w.WriteHeader(http.StatusInternalServerError)
@@ -96,59 +101,30 @@ func GetLibraryHandler(w http.ResponseWriter, r *http.Request) {
 
 	switch destination {
 	case "blob":
-		serviceClient, err := GetAzureBlobServiceClient()
-		if err != nil {
-			slog.ErrorContext(ctx, "creating Azure Blob service client", "error", err)
+		if err := exportLibraryToBlob(ctx, tracks); err != nil {
+			slog.ErrorContext(ctx, "exporting library to Blob", "error", err)
 			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error creating Azure Blob service client"))
+			w.Write([]byte("Error exporting library to Blob"))
 			return
 		}
-
-		containerName := "spotify"
-		blobName := "Library/" + time.Now().Format(time.RFC3339) + ".csv"
-		err = UploadBlobBuffer(ctx, serviceClient, containerName, blobName, output)
-		if err != nil {
-			slog.ErrorContext(ctx, "uploading library tracks CSV to Azure Blob Storage", "error", err)
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error uploading library tracks CSV to Azure Blob Storage"))
-			return
-		}
-
-		slog.InfoContext(ctx, "Uploaded library tracks CSV to Azure Blob Storage", "container", containerName, "blob", blobName)
 	case "cosmos":
-		containerClient, err := GetCosmosContainerClient("Library")
-		if err != nil {
-			slog.ErrorContext(ctx, "creating Cosmos container client", "error", err)
+		if err := exportLibraryToCosmos(ctx, tracks); err != nil {
+			slog.ErrorContext(ctx, "exporting library to Cosmos", "error", err)
 			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error creating Cosmos container client"))
+			w.Write([]byte("Error exporting library to Cosmos"))
 			return
 		}
-
-		documents, err := LibraryGenerateCosmosDocuments(ctx, tracks)
-		if err != nil {
-			slog.ErrorContext(ctx, "generating Cosmos documents from library tracks", "error", err)
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error generating Cosmos documents from library tracks"))
-			return
-		}
-
-		for _, document := range documents {
-			if err := UploadCosmosDocument(ctx, containerClient, document.ID, document.Body); err != nil {
-				slog.ErrorContext(ctx, "uploading library tracks to Cosmos", "error", err)
-				w.WriteHeader(http.StatusInternalServerError)
-				w.Write([]byte("Error uploading library tracks to Cosmos"))
-				return
-			}
-		}
-
-		slog.InfoContext(ctx, "Uploaded library tracks to Cosmos", "container", "Library", "documents", len(documents))
 	}
 
 	w.WriteHeader(http.StatusOK)
 	w.Write(output)
 }
 
-func GetFollowingHandler(w http.ResponseWriter, r *http.Request) {
+// getFollowingHandler returns the artists followed by the user.
+//
+// It supports pagination, CSV or JSON output, and optional export to Azure Blob
+// Storage or Azure Cosmos DB.
+func getFollowingHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	slog.InfoContext(
 		ctx,
@@ -166,7 +142,7 @@ func GetFollowingHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	accessToken, err := GetSpotifyAccessToken(ctx)
+	accessToken, err := getSpotifyAccessToken(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "getting Spotify access token", "error", err)
 		w.WriteHeader(http.StatusInternalServerError)
@@ -174,7 +150,7 @@ func GetFollowingHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tracks, err := FollowedArtistsSpotifyFetch(ctx, accessToken, pagination)
+	tracks, err := fetchFollowedArtists(ctx, accessToken, pagination)
 	if err != nil {
 		slog.ErrorContext(ctx, "getting Spotify followed artists", "error", err)
 		w.WriteHeader(http.StatusInternalServerError)
@@ -185,7 +161,7 @@ func GetFollowingHandler(w http.ResponseWriter, r *http.Request) {
 	output := []byte{}
 	switch outputFormat {
 	case "csv":
-		csv, err := FollowedArtistsGenerateCsv(ctx, tracks)
+		csv, err := generateFollowedArtistsCSV(ctx, tracks)
 		if err != nil {
 			slog.ErrorContext(ctx, "generating CSV from followed artists", "error", err)
 			w.WriteHeader(http.StatusInternalServerError)
@@ -206,59 +182,30 @@ func GetFollowingHandler(w http.ResponseWriter, r *http.Request) {
 
 	switch destination {
 	case "blob":
-		serviceClient, err := GetAzureBlobServiceClient()
-		if err != nil {
-			slog.ErrorContext(ctx, "creating Azure Blob service client", "error", err)
+		if err := exportFollowedArtistsToBlob(ctx, tracks); err != nil {
+			slog.ErrorContext(ctx, "exporting followed artists to blob", "error", err)
 			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error creating Azure Blob service client"))
+			w.Write([]byte("Error exporting followed artists to blob"))
 			return
 		}
-
-		containerName := "spotify"
-		blobName := "Following/" + time.Now().Format(time.RFC3339) + ".csv"
-		err = UploadBlobBuffer(ctx, serviceClient, containerName, blobName, output)
-		if err != nil {
-			slog.ErrorContext(ctx, "uploading followed artists CSV to Azure Blob Storage", "error", err)
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error uploading followed artists CSV to Azure Blob Storage"))
-			return
-		}
-
-		slog.InfoContext(ctx, "Uploaded followed artists CSV to Azure Blob Storage", "container", containerName, "blob", blobName)
 	case "cosmos":
-		containerClient, err := GetCosmosContainerClient("Following")
-		if err != nil {
-			slog.ErrorContext(ctx, "creating Cosmos container client", "error", err)
+		if err := exportFollowedArtistsToCosmos(ctx, tracks); err != nil {
+			slog.ErrorContext(ctx, "exporting followed artists to Cosmos", "error", err)
 			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error creating Cosmos container client"))
+			w.Write([]byte("Error exporting followed artists to Cosmos"))
 			return
 		}
-
-		documents, err := FollowedArtistsGenerateCosmosDocuments(ctx, tracks)
-		if err != nil {
-			slog.ErrorContext(ctx, "generating Cosmos documents from followed artists", "error", err)
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error generating Cosmos documents from followed artists"))
-			return
-		}
-
-		for _, document := range documents {
-			if err := UploadCosmosDocument(ctx, containerClient, document.ID, document.Body); err != nil {
-				slog.ErrorContext(ctx, "uploading followed artists to Cosmos", "error", err)
-				w.WriteHeader(http.StatusInternalServerError)
-				w.Write([]byte("Error uploading followed artists to Cosmos"))
-				return
-			}
-		}
-
-		slog.InfoContext(ctx, "Uploaded followed artists to Cosmos", "container", "Following", "documents", len(documents))
 	}
 
 	w.WriteHeader(http.StatusOK)
 	w.Write(output)
 }
 
-func GetPlaylistsHandler(w http.ResponseWriter, r *http.Request) {
+// getPlaylistsHandler returns the tracks from the user's Spotify playlists.
+//
+// It supports pagination, CSV or JSON output, and optional export to Azure Blob
+// Storage or Azure Cosmos DB.
+func getPlaylistsHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	slog.InfoContext(
 		ctx,
@@ -276,7 +223,7 @@ func GetPlaylistsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	accessToken, err := GetSpotifyAccessToken(ctx)
+	accessToken, err := getSpotifyAccessToken(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "getting Spotify access token", "error", err)
 		w.WriteHeader(http.StatusInternalServerError)
@@ -284,7 +231,7 @@ func GetPlaylistsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	playlists, err := PlaylistsSpotifyFetch(ctx, accessToken, pagination)
+	playlists, err := fetchPlaylists(ctx, accessToken, pagination)
 	if err != nil {
 		slog.ErrorContext(ctx, "getting Spotify playlists", "error", err)
 		w.WriteHeader(http.StatusInternalServerError)
@@ -292,9 +239,9 @@ func GetPlaylistsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tracks := []SpotifyPlaylistTrack{}
+	tracks := []spotifyPlaylistTrack{}
 	for _, playlist := range playlists {
-		trackList, err := PlaylistItemsSpotifyFecth(ctx, accessToken, playlist, pagination)
+		trackList, err := fetchPlaylistItems(ctx, accessToken, playlist, pagination)
 		if err != nil {
 			slog.ErrorContext(ctx, "getting Spotify playlist items", "error", err, "playlist_id", playlist.ID)
 			w.WriteHeader(http.StatusInternalServerError)
@@ -307,7 +254,7 @@ func GetPlaylistsHandler(w http.ResponseWriter, r *http.Request) {
 	output := []byte{}
 	switch outputFormat {
 	case "csv":
-		csv, err := PlaylistItemsGenerateCsv(ctx, tracks)
+		csv, err := generatePlaylistItemsCSV(ctx, tracks)
 		if err != nil {
 			slog.ErrorContext(ctx, "generating CSV from playlists", "error", err)
 			w.WriteHeader(http.StatusInternalServerError)
@@ -328,78 +275,114 @@ func GetPlaylistsHandler(w http.ResponseWriter, r *http.Request) {
 
 	switch destination {
 	case "blob":
-		serviceClient, err := GetAzureBlobServiceClient()
-		if err != nil {
-			slog.ErrorContext(ctx, "creating Azure Blob service client", "error", err)
+		if err := exportPlaylistItemsToBlob(ctx, tracks); err != nil {
+			slog.ErrorContext(ctx, "exporting playlist tracks to blob", "error", err)
 			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error creating Azure Blob service client"))
+			w.Write([]byte("Error exporting playlist tracks to blob"))
 			return
 		}
-
-		containerName := "spotify"
-		blobName := "Playlists/" + time.Now().Format(time.RFC3339) + "." + outputFormat
-		err = UploadBlobBuffer(ctx, serviceClient, containerName, blobName, output)
-		if err != nil {
-			slog.ErrorContext(ctx, "uploading playlist tracks CSV to Azure Blob Storage", "error", err)
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error uploading playlist tracks CSV to Azure Blob Storage"))
-			return
-		}
-
-		slog.InfoContext(ctx, "Uploaded playlist tracks CSV to Azure Blob Storage", "container", containerName, "blob", blobName)
 	case "cosmos":
-		containerClient, err := GetCosmosContainerClient("Playlist")
-		if err != nil {
-			slog.ErrorContext(ctx, "creating Cosmos container client", "error", err)
+		if err := exportPlaylistItemsToCosmos(ctx, tracks); err != nil {
+			slog.ErrorContext(ctx, "exporting playlist tracks to cosmos", "error", err)
 			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error creating Cosmos container client"))
+			w.Write([]byte("Error exporting playlist tracks to cosmos"))
 			return
 		}
-
-		documents, err := PlaylistItemsGenerateCosmosDocuments(ctx, tracks)
-		if err != nil {
-			slog.ErrorContext(ctx, "generating Cosmos documents from playlist tracks", "error", err)
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error generating Cosmos documents from playlist tracks"))
-			return
-		}
-
-		for _, document := range documents {
-			if err := UploadCosmosDocument(ctx, containerClient, document.ID, document.Body); err != nil {
-				slog.ErrorContext(ctx, "uploading playlist tracks to Cosmos", "error", err)
-				w.WriteHeader(http.StatusInternalServerError)
-				w.Write([]byte("Error uploading playlist tracks to Cosmos"))
-				return
-			}
-		}
-
-		slog.InfoContext(ctx, "Uploaded playlist tracks to Cosmos", "container", "Playlist", "documents", len(documents))
 	}
 
 	w.WriteHeader(http.StatusOK)
 	w.Write(output)
 }
 
-func SpotifyUpdateWeekly(ctx context.Context, timer bindings.TimerInfo) error {
+// spotifyUpdateWeekly handles the weekly update for Spotify data.
+//
+// It fetches the user's library, followed artists, and playlists, then exports
+// the data to Azure Blob Storage or Azure Cosmos DB when configured.
+func spotifyUpdateWeekly(ctx context.Context, timer bindings.TimerInfo) error {
 	slog.InfoContext(
 		ctx,
 		"Processing Timer Trigger for SpotifyUpdateWeekly",
 		"timer_ran_at", timer.ScheduleStatus.Next,
 	)
 
-	accessToken, err := GetSpotifyAccessToken(ctx)
+	blobExportEnabled := os.Getenv("STORAGE_ENABLED") == "true"
+	cosmosExportEnabled := os.Getenv("COSMOS_ENABLED") == "true"
+
+	accessToken, err := getSpotifyAccessToken(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "getting Spotify access token", "error", err)
 		return err
 	}
 
-	profile, err := GetSpotifyUserProfile(ctx, accessToken)
+	library, err := fetchLibrary(ctx, accessToken, true)
 	if err != nil {
-		slog.ErrorContext(ctx, "getting Spotify user profile", "error", err)
+		slog.ErrorContext(ctx, "fetching Spotify library", "error", err)
 		return err
 	}
 
-	slog.InfoContext(ctx, "Retrieved Spotify user profile", "display_name", profile.DisplayName, "spotify_id", profile.ID)
+	if blobExportEnabled {
+		if err := exportLibraryToBlob(ctx, library); err != nil {
+			slog.ErrorContext(ctx, "exporting library to Blob", "error", err)
+			return err
+		}
+	}
+
+	if cosmosExportEnabled {
+		if err := exportLibraryToCosmos(ctx, library); err != nil {
+			slog.ErrorContext(ctx, "exporting library to Cosmos", "error", err)
+			return err
+		}
+	}
+
+	followedArtists, err := fetchFollowedArtists(ctx, accessToken, true)
+	if err != nil {
+		slog.ErrorContext(ctx, "fetching followed artists", "error", err)
+		return err
+	}
+
+	if blobExportEnabled {
+		if err := exportFollowedArtistsToBlob(ctx, followedArtists); err != nil {
+			slog.ErrorContext(ctx, "exporting followed artists to Blob", "error", err)
+			return err
+		}
+	}
+
+	if cosmosExportEnabled {
+		if err := exportFollowedArtistsToCosmos(ctx, followedArtists); err != nil {
+			slog.ErrorContext(ctx, "exporting followed artists to Cosmos", "error", err)
+			return err
+		}
+	}
+
+	playlists, err := fetchPlaylists(ctx, accessToken, true)
+	if err != nil {
+		slog.ErrorContext(ctx, "fetching playlists", "error", err)
+		return err
+	}
+
+	playlistTracks := []spotifyPlaylistTrack{}
+	for _, playlist := range playlists {
+		trackList, err := fetchPlaylistItems(ctx, accessToken, playlist, true)
+		if err != nil {
+			slog.ErrorContext(ctx, "getting Spotify playlist items", "error", err, "playlist_id", playlist.ID)
+			return err
+		}
+		playlistTracks = append(playlistTracks, trackList...)
+	}
+
+	if blobExportEnabled {
+		if err := exportPlaylistItemsToBlob(ctx, playlistTracks); err != nil {
+			slog.ErrorContext(ctx, "exporting playlists to Blob", "error", err)
+			return err
+		}
+	}
+
+	if cosmosExportEnabled {
+		if err := exportPlaylistItemsToCosmos(ctx, playlistTracks); err != nil {
+			slog.ErrorContext(ctx, "exporting playlists to Cosmos", "error", err)
+			return err
+		}
+	}
 
 	return nil
 }

@@ -7,27 +7,27 @@ import (
 
 func main() {
 	app := sdk.FunctionApp()
-	app.HTTP("GreetUser", GreetUserHandler,
+	app.HTTP("GreetUser", greetUserHandler,
 		sdk.WithMethods("GET"),
-		sdk.WithAuth("anonymous"),
+		sdk.WithAuth("function"),
 		sdk.WithRoute("hello"),
 	)
-	app.HTTP("GetLibrary", GetLibraryHandler,
+	app.HTTP("GetLibrary", getLibraryHandler,
 		sdk.WithMethods("GET"),
-		sdk.WithAuth("anonymous"),
+		sdk.WithAuth("function"),
 		sdk.WithRoute("library"),
 	)
-	app.HTTP("GetFollowing", GetFollowingHandler,
+	app.HTTP("GetFollowing", getFollowingHandler,
 		sdk.WithMethods("GET"),
-		sdk.WithAuth("anonymous"),
+		sdk.WithAuth("function"),
 		sdk.WithRoute("following"),
 	)
-	app.HTTP("GetPlaylists", GetPlaylistsHandler,
+	app.HTTP("GetPlaylists", getPlaylistsHandler,
 		sdk.WithMethods("GET"),
-		sdk.WithAuth("anonymous"),
+		sdk.WithAuth("function"),
 		sdk.WithRoute("playlists"),
 	)
-	app.Timer("SpotifyUpdateWeekly", SpotifyUpdateWeekly, sdk.WithSchedule("0 0 0 * * Sun")) // Every Sunday at midnight
+	app.Timer("SpotifyUpdateWeekly", spotifyUpdateWeekly, sdk.WithSchedule("0 0 0 * * Sun")) // Every Sunday at midnight.
 
 	worker.Start(app)
 }

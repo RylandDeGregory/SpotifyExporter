@@ -10,16 +10,19 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 )
 
-type SpotifyTokenResponse struct {
+// spotifyTokenResponse represents the Spotify API response when requesting an access token.
+type spotifyTokenResponse struct {
 	AccessToken string `json:"access_token"`
 	TokenType   string `json:"token_type"`
 	ExpiresIn   int    `json:"expires_in"`
 	Scope       string `json:"scope"`
 }
 
-type SpotifyApiPaginatedResponse[T any] struct {
+// spotifyAPIPaginatedResponse represents a paginated Spotify API response.
+type spotifyAPIPaginatedResponse[T any] struct {
 	Href     string `json:"href"`
 	Items    []T    `json:"items"`
 	Limit    int    `json:"limit"`
@@ -29,52 +32,64 @@ type SpotifyApiPaginatedResponse[T any] struct {
 	Total    int    `json:"total"`
 }
 
-type SpotifyError struct {
+// spotifyError represents a structured error response from the Spotify API.
+type spotifyError struct {
 	Error            string `json:"error"`
 	ErrorDescription string `json:"error_description"`
 }
 
+// spotifyAPIBaseURL is the base URL for Spotify Web API requests.
 const spotifyAPIBaseURL = "https://api.spotify.com/v1/"
 
-func GetSpotifyAccessToken(ctx context.Context) (string, error) {
-	// Create client credentials string
+// spotifyBlobContainerName is the Azure Blob Storage container for Spotify exports.
+const spotifyBlobContainerName = "spotify"
+
+// getSpotifyAccessToken exchanges the configured refresh token for a short-lived
+// Spotify API access token.
+//
+// It reads SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, and SPOTIFY_REFRESH_TOKEN
+// from the environment and returns an error if the HTTP request fails or Spotify
+// responds with a non-OK status.
+func getSpotifyAccessToken(ctx context.Context) (string, error) {
+	// Create the client credentials string.
 	applicationCredentialString := os.Getenv("SPOTIFY_CLIENT_ID") + ":" + os.Getenv("SPOTIFY_CLIENT_SECRET")
 	applicationCredential := base64.StdEncoding.EncodeToString([]byte(applicationCredentialString))
-	slog.DebugContext(ctx, "Getting Spotify access token", "application_credential", applicationCredential[0:5]+"...")
+	slog.DebugContext(ctx, "Getting Spotify access token", "application_credential", applicationCredential[0:3]+"...")
 
-	// Create request body
+	// Create the request body.
 	values := url.Values{}
 	values.Set("grant_type", "refresh_token")
 	values.Set("refresh_token", os.Getenv("SPOTIFY_REFRESH_TOKEN"))
 
-	// Create request
-	request, err := http.NewRequest(
+	// Create the request.
+	request, err := http.NewRequestWithContext(
+		ctx,
 		http.MethodPost,
 		"https://accounts.spotify.com/api/token",
 		strings.NewReader(values.Encode()),
 	)
 	if err != nil {
-		return "", fmt.Errorf("creating access token request: %v", err)
+		return "", fmt.Errorf("creating access token request: %w", err)
 	}
-	// Set request headers
+	// Set the request headers.
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Authorization", "Basic "+applicationCredential)
 
-	// Execute request
+	// Execute the request.
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
-		return "", fmt.Errorf("executing access token request: %v", err)
+		return "", fmt.Errorf("executing access token request: %w", err)
 	}
 
-	// Ensure the response body is closed after reading
+	// Ensure the response body is closed after reading.
 	defer response.Body.Close()
 
-	// Check for non-200 status code
+	// Check for a non-OK status code.
 	if response.StatusCode != http.StatusOK {
-		var spotErr SpotifyError
+		var spotErr spotifyError
 		err := json.NewDecoder(response.Body).Decode(&spotErr)
 		if err != nil {
-			return "", fmt.Errorf("decoding Spotify error response, status code: %d", response.StatusCode)
+			return "", fmt.Errorf("decoding Spotify error response, status code: %d: %w", response.StatusCode, err)
 		}
 		if spotErr.Error != "" {
 			return "", fmt.Errorf("getting access token, status code: %d, error: %s, description: %s", response.StatusCode, spotErr.Error, spotErr.ErrorDescription)
@@ -84,31 +99,36 @@ func GetSpotifyAccessToken(ctx context.Context) (string, error) {
 
 	slog.DebugContext(ctx, "Successfully retrieved Spotify access token", "status_code", response.StatusCode)
 
-	// Decode the response body
-	var tokenResponse SpotifyTokenResponse
+	// Decode the response body.
+	var tokenResponse spotifyTokenResponse
 	err = json.NewDecoder(response.Body).Decode(&tokenResponse)
 	if err != nil {
-		return "", fmt.Errorf("decoding response body: %v", err)
+		return "", fmt.Errorf("decoding response body: %w", err)
 	}
 
-	// Return the access token
 	return tokenResponse.AccessToken, nil
 }
 
-func InvokeSpotifyApiRequest[T any](ctx context.Context, accessToken string, method string, endpoint string, body any, query url.Values, paginated bool) (*SpotifyApiPaginatedResponse[T], error) {
-	// Prepare request body
+// invokeSpotifyAPIRequest sends an HTTP request to the Spotify API.
+//
+// It handles body serialization, query parameters, authentication, and
+// pagination. The response is decoded into a [spotifyAPIPaginatedResponse] of
+// type T. It returns an error if the request fails or Spotify returns a
+// non-success status code.
+func invokeSpotifyAPIRequest[T any](ctx context.Context, accessToken string, method string, endpoint string, body any, query url.Values, paginated bool) (*spotifyAPIPaginatedResponse[T], error) {
+	// Prepare the request body.
 	var requestBodyReader *strings.Reader
 	if body != nil {
 		bodyBytes, err := json.Marshal(body)
 		if err != nil {
-			return nil, fmt.Errorf("marshalling request body: %v", err)
+			return nil, fmt.Errorf("marshalling request body: %w", err)
 		}
 		requestBodyReader = strings.NewReader(string(bodyBytes))
 	} else {
 		requestBodyReader = strings.NewReader("")
 	}
 
-	// Parse the endpoint URL and resolve it against the base URL if it's relative
+	// Resolve relative endpoint URLs against the Spotify API base URL.
 	requestURL, err := url.Parse(endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("parse Spotify endpoint: %w", err)
@@ -121,19 +141,19 @@ func InvokeSpotifyApiRequest[T any](ctx context.Context, accessToken string, met
 		requestURL = baseURL.ResolveReference(requestURL)
 	}
 
-	// Set query params
+	// Set the query parameters.
 	queryParams := requestURL.Query()
 	for key, values := range query {
 		for _, value := range values {
 			queryParams.Add(key, value)
 		}
 	}
-	queryParams.Set("limit", "50") // Set the limit to 50 for paginated requests
+	queryParams.Set("limit", "50") // Set the page size for paginated requests.
 	requestURL.RawQuery = queryParams.Encode()
 
 	slog.InfoContext(ctx, "Invoking Spotify API request", "method", method, "url", requestURL.String())
 
-	// Create request
+	// Create the request.
 	request, err := http.NewRequestWithContext(
 		ctx,
 		method,
@@ -141,27 +161,33 @@ func InvokeSpotifyApiRequest[T any](ctx context.Context, accessToken string, met
 		requestBodyReader,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("creating Spotify API request: %v", err)
+		return nil, fmt.Errorf("creating Spotify API request: %w", err)
 	}
 
-	// Set request headers
+	// Set the request headers.
 	request.Header.Set("Authorization", "Bearer "+accessToken)
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
 
-	// Execute request
+	// Execute the request.
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("executing Spotify API request: %w", err)
 	}
+	defer func() {
+		err := response.Body.Close()
+		if err != nil {
+			slog.ErrorContext(ctx, "closing Spotify API response body", "error", err)
+		}
+	}()
 
-	// Check for non-success status code
+	// Check for a non-success status code.
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		var spotErr SpotifyError
+		var spotErr spotifyError
 		err := json.NewDecoder(response.Body).Decode(&spotErr)
 		if err != nil {
-			return nil, fmt.Errorf("decoding Spotify error response, status code: %d", response.StatusCode)
+			return nil, fmt.Errorf("decoding Spotify error response, status code: %d: %w", response.StatusCode, err)
 		}
 		if spotErr.Error != "" {
 			return nil, fmt.Errorf("getting Spotify API response, status code: %d, error: %s, description: %s", response.StatusCode, spotErr.Error, spotErr.ErrorDescription)
@@ -171,22 +197,23 @@ func InvokeSpotifyApiRequest[T any](ctx context.Context, accessToken string, met
 
 	slog.DebugContext(ctx, "Successfully executed Spotify API request", "status_code", response.StatusCode)
 
-	// Decode the response body
-	apiResponse := &SpotifyApiPaginatedResponse[T]{}
+	// Decode the response body.
+	apiResponse := &spotifyAPIPaginatedResponse[T]{}
 
 	if endpoint == "me/following" {
+		// The "me/following" endpoint wraps the standard response in an "artists" field.
 		var wrappedResponse struct {
-			Artists SpotifyApiPaginatedResponse[T] `json:"artists"`
+			Artists spotifyAPIPaginatedResponse[T] `json:"artists"`
 		}
 		err = json.NewDecoder(response.Body).Decode(&wrappedResponse)
 		if err != nil {
-			return nil, fmt.Errorf("decoding Spotify following API response: %v", err)
+			return nil, fmt.Errorf("decoding Spotify following API response: %w", err)
 		}
 		apiResponse = &wrappedResponse.Artists
 	} else {
 		err = json.NewDecoder(response.Body).Decode(apiResponse)
 		if err != nil {
-			return nil, fmt.Errorf("decoding Spotify API response: %v", err)
+			return nil, fmt.Errorf("decoding Spotify API response: %w", err)
 		}
 	}
 
@@ -194,10 +221,10 @@ func InvokeSpotifyApiRequest[T any](ctx context.Context, accessToken string, met
 		return nil, fmt.Errorf("Spotify API response has no items")
 	}
 
-	// Handle pagination if required
+	// Fetch subsequent pages when requested.
 	if paginated && apiResponse.Next != "" {
 		slog.DebugContext(ctx, "Spotify API response is paginated, fetching next page", "next_page_url", apiResponse.Next)
-		nextPageResponse, err := InvokeSpotifyApiRequest[T](ctx, accessToken, method, apiResponse.Next, body, query, paginated)
+		nextPageResponse, err := invokeSpotifyAPIRequest[T](ctx, accessToken, method, apiResponse.Next, body, query, paginated)
 		if err != nil {
 			return nil, err
 		}
@@ -205,4 +232,10 @@ func InvokeSpotifyApiRequest[T any](ctx context.Context, accessToken string, met
 	}
 
 	return apiResponse, nil
+}
+
+// getSpotifyBlobName generates a timestamped CSV blob name for an export
+// container.
+func getSpotifyBlobName(exportContainerName string) string {
+	return exportContainerName + "/" + time.Now().Format(time.RFC3339) + ".csv"
 }

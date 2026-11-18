@@ -10,7 +10,11 @@ import (
 	"strings"
 )
 
-type SpotifyPlaylist struct {
+// azureExportPlaylistsName is the Azure Storage blob path prefix and Cosmos container name for playlist exports.
+const azureExportPlaylistsName = "Playlists"
+
+// spotifyPlaylist represents the Spotify API response for a user's playlist.
+type spotifyPlaylist struct {
 	Name         string `json:"name"`
 	ExternalURLs struct {
 		Spotify string `json:"spotify"`
@@ -32,19 +36,9 @@ type SpotifyPlaylist struct {
 	URI  string `json:"uri"`
 }
 
-type SpotifyTrackPlaylistMetadata struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Owner struct {
-		ID string `json:"id"`
-	} `json:"owner"`
-	URL struct {
-		Spotify string `json:"spotify"`
-	} `json:"external_urls"`
-}
-
-type SpotifyPlaylistTrack struct {
-	Playlist SpotifyTrackPlaylistMetadata `json:"playlist"`
+// spotifyPlaylistTrack represents a track from a [spotifyPlaylist].
+type spotifyPlaylistTrack struct {
+	Playlist spotifyTrackPlaylistMetadata `json:"playlist"`
 	AddedAt  string                       `json:"added_at"`
 	AddedBy  struct {
 		ID string `json:"id"`
@@ -71,7 +65,20 @@ type SpotifyPlaylistTrack struct {
 	} `json:"track"`
 }
 
-type AzureExportPlaylistTrack struct {
+// spotifyTrackPlaylistMetadata identifies the playlist associated with a [spotifyPlaylistTrack].
+type spotifyTrackPlaylistMetadata struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Owner struct {
+		ID string `json:"id"`
+	} `json:"owner"`
+	URL struct {
+		Spotify string `json:"spotify"`
+	} `json:"external_urls"`
+}
+
+// azureExportPlaylistTrack represents the format for exporting a [spotifyPlaylistTrack] to Azure.
+type azureExportPlaylistTrack struct {
 	PlaylistName  string `json:"PlaylistName"`
 	PlaylistOwner string `json:"PlaylistOwner"`
 	PlaylistURL   string `json:"PlaylistURL"`
@@ -86,15 +93,15 @@ type AzureExportPlaylistTrack struct {
 	ID            string `json:"id"`
 }
 
-// Map Spotify API entity to Azure export entity
-func (t SpotifyPlaylistTrack) ToExportFormat() AzureExportPlaylistTrack {
+// toExportFormat converts a [spotifyPlaylistTrack] to [azureExportPlaylistTrack].
+func (t spotifyPlaylistTrack) toExportFormat() azureExportPlaylistTrack {
 	var artistNames, artistURLs []string
 	for _, artist := range t.Track.Artists {
 		artistNames = append(artistNames, artist.Name)
 		artistURLs = append(artistURLs, artist.ExternalURLs.Spotify)
 	}
 
-	return AzureExportPlaylistTrack{
+	return azureExportPlaylistTrack{
 		PlaylistName:  t.Playlist.Name,
 		PlaylistOwner: t.Playlist.Owner.ID,
 		PlaylistURL:   t.Playlist.URL.Spotify,
@@ -110,12 +117,14 @@ func (t SpotifyPlaylistTrack) ToExportFormat() AzureExportPlaylistTrack {
 	}
 }
 
-func PlaylistsSpotifyFetch(ctx context.Context, accessToken string, pagination bool) ([]SpotifyPlaylist, error) {
-	var endpoint = "me/playlists"
+// fetchPlaylists fetches the user's Spotify playlists using accessToken.
+// It returns an error if the request fails.
+func fetchPlaylists(ctx context.Context, accessToken string, pagination bool) ([]spotifyPlaylist, error) {
+	const endpoint = "me/playlists"
 
 	slog.InfoContext(ctx, "Fetching Spotify playlists", "url", endpoint)
 
-	response, err := InvokeSpotifyApiRequest[SpotifyPlaylist](ctx, accessToken, "GET", endpoint, nil, nil, pagination)
+	response, err := invokeSpotifyAPIRequest[spotifyPlaylist](ctx, accessToken, "GET", endpoint, nil, nil, pagination)
 	if err != nil {
 		return nil, fmt.Errorf("fetching Spotify playlists: %w", err)
 	}
@@ -126,12 +135,14 @@ func PlaylistsSpotifyFetch(ctx context.Context, accessToken string, pagination b
 	return playlists, nil
 }
 
-func PlaylistItemsSpotifyFecth(ctx context.Context, accessToken string, playlist SpotifyPlaylist, pagination bool) ([]SpotifyPlaylistTrack, error) {
-	var endpoint = fmt.Sprintf("playlists/%s/items", playlist.ID)
+// fetchPlaylistItems fetches the tracks in playlist using accessToken.
+// It returns an error if the request fails.
+func fetchPlaylistItems(ctx context.Context, accessToken string, playlist spotifyPlaylist, pagination bool) ([]spotifyPlaylistTrack, error) {
+	endpoint := fmt.Sprintf("playlists/%s/items", playlist.ID)
 
 	slog.InfoContext(ctx, "Fetching Spotify playlist items", "url", endpoint)
 
-	response, err := InvokeSpotifyApiRequest[SpotifyPlaylistTrack](ctx, accessToken, "GET", endpoint, nil, nil, pagination)
+	response, err := invokeSpotifyAPIRequest[spotifyPlaylistTrack](ctx, accessToken, "GET", endpoint, nil, nil, pagination)
 	if err != nil {
 		return nil, fmt.Errorf("fetching Spotify playlist items: %w", err)
 	}
@@ -140,7 +151,7 @@ func PlaylistItemsSpotifyFecth(ctx context.Context, accessToken string, playlist
 	tracks := response.Items
 
 	for i := range tracks {
-		tracks[i].Playlist = SpotifyTrackPlaylistMetadata{
+		tracks[i].Playlist = spotifyTrackPlaylistMetadata{
 			ID:   playlist.ID,
 			Name: playlist.Name,
 			Owner: struct {
@@ -154,7 +165,9 @@ func PlaylistItemsSpotifyFecth(ctx context.Context, accessToken string, playlist
 	return tracks, nil
 }
 
-func PlaylistItemsGenerateCsv(ctx context.Context, tracks []SpotifyPlaylistTrack) (string, error) {
+// generatePlaylistItemsCSV encodes tracks as CSV.
+// It returns an error if the CSV cannot be generated.
+func generatePlaylistItemsCSV(ctx context.Context, tracks []spotifyPlaylistTrack) (string, error) {
 	slog.DebugContext(ctx, "Generating CSV from Spotify playlist track data.")
 
 	var csvBuilder strings.Builder
@@ -167,7 +180,7 @@ func PlaylistItemsGenerateCsv(ctx context.Context, tracks []SpotifyPlaylistTrack
 	}
 
 	for _, track := range tracks {
-		row := track.ToExportFormat()
+		row := track.toExportFormat()
 
 		if err := writer.Write([]string{
 			regexp.MustCompile(`[^a-zA-Z0-9 -]`).ReplaceAllString(row.PlaylistName, ""),
@@ -195,22 +208,59 @@ func PlaylistItemsGenerateCsv(ctx context.Context, tracks []SpotifyPlaylistTrack
 	return csvBuilder.String(), nil
 }
 
-func PlaylistItemsGenerateCosmosDocuments(ctx context.Context, tracks []SpotifyPlaylistTrack) ([]CosmosDocument, error) {
+// generatePlaylistItemsCosmosDocuments converts tracks to [cosmosDocument] values.
+// It returns an error if a track cannot be converted.
+func generatePlaylistItemsCosmosDocuments(ctx context.Context, tracks []spotifyPlaylistTrack) ([]cosmosDocument, error) {
 	slog.DebugContext(ctx, "Generating Cosmos documents from Spotify playlist track data.")
 
-	documents := make([]CosmosDocument, 0, len(tracks))
+	documents := make([]cosmosDocument, 0, len(tracks))
 	for _, track := range tracks {
 		if track.Track.ID == "" {
 			return nil, fmt.Errorf("cannot generate Cosmos document for Spotify playlist track without an ID")
 		}
 
-		body, err := json.Marshal(track.ToExportFormat())
+		body, err := json.Marshal(track.toExportFormat())
 		if err != nil {
 			return nil, fmt.Errorf("marshalling Spotify playlist track %q to JSON: %w", track.Track.ID, err)
 		}
 
-		documents = append(documents, CosmosDocument{ID: track.Track.ID, Body: body})
+		documents = append(documents, cosmosDocument{ID: track.Track.ID, Body: body})
 	}
 
 	return documents, nil
+}
+
+// exportPlaylistItemsToBlob exports tracks to Azure Blob Storage as CSV.
+// It returns an error if the export fails.
+func exportPlaylistItemsToBlob(ctx context.Context, tracks []spotifyPlaylistTrack) error {
+	tracksCSV, err := generatePlaylistItemsCSV(ctx, tracks)
+	if err != nil {
+		return fmt.Errorf("generating CSV from playlist tracks: %w", err)
+	}
+
+	blobName := getSpotifyBlobName(azureExportPlaylistsName)
+	if err := uploadBlobBuffer(ctx, spotifyBlobContainerName, blobName, []byte(tracksCSV)); err != nil {
+		return fmt.Errorf("uploading playlist tracks CSV to Azure Blob Storage: %w", err)
+	}
+
+	slog.InfoContext(ctx, "Uploaded playlist tracks CSV to Azure Blob Storage", "container", spotifyBlobContainerName, "blob", blobName)
+	return nil
+}
+
+// exportPlaylistItemsToCosmos exports tracks to Azure Cosmos DB.
+// It returns an error if the export fails.
+func exportPlaylistItemsToCosmos(ctx context.Context, tracks []spotifyPlaylistTrack) error {
+	documents, err := generatePlaylistItemsCosmosDocuments(ctx, tracks)
+	if err != nil {
+		return fmt.Errorf("generating Cosmos documents from playlist tracks: %w", err)
+	}
+
+	for _, document := range documents {
+		if err := uploadCosmosDocument(ctx, azureExportPlaylistsName, document.ID, document.Body); err != nil {
+			return fmt.Errorf("uploading playlist track to Cosmos: %w", err)
+		}
+	}
+
+	slog.InfoContext(ctx, "Uploaded playlist tracks to Cosmos", "container", azureExportPlaylistsName, "documents", len(documents))
+	return nil
 }
