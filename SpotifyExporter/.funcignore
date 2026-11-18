@@ -2,9 +2,10 @@
 *.ts
 .git*
 .vscode
-local.settings.json
-test
+bin
 getting_started.md
+local.settings.json
 node_modules/@types/
 node_modules/azure-functions-core-tools/
 node_modules/typescript/
+test
