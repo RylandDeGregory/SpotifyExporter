@@ -386,3 +386,45 @@ func spotifyUpdateWeekly(ctx context.Context, timer bindings.TimerInfo) error {
 
 	return nil
 }
+
+// spotifyUpdateRecentlyPlayedHourly handles the hourly update of recently played tracks from Spotify.
+//
+// It exports the data to Azure Blob Storage or Azure Cosmos DB when configured.
+func spotifyUpdateRecentlyPlayedHourly(ctx context.Context, timer bindings.TimerInfo) error {
+	slog.InfoContext(
+		ctx,
+		"Processing Timer Trigger for SpotifyUpdateRecentlyPlayedHourly",
+		"timer_ran_at", timer.ScheduleStatus.Next,
+	)
+
+	blobExportEnabled := os.Getenv("STORAGE_ENABLED") == "true"
+	cosmosExportEnabled := os.Getenv("COSMOS_ENABLED") == "true"
+
+	accessToken, err := getSpotifyAccessToken(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "getting Spotify access token", "error", err)
+		return err
+	}
+
+	recentlyPlayed, err := fetchRecentlyPlayed(ctx, accessToken, true)
+	if err != nil {
+		slog.ErrorContext(ctx, "fetching recently played tracks", "error", err)
+		return err
+	}
+
+	if blobExportEnabled {
+		if err := exportRecentlyPlayedToBlob(ctx, recentlyPlayed); err != nil {
+			slog.ErrorContext(ctx, "exporting recently played tracks to Blob", "error", err)
+			return err
+		}
+	}
+
+	if cosmosExportEnabled {
+		if err := exportRecentlyPlayedToCosmos(ctx, recentlyPlayed); err != nil {
+			slog.ErrorContext(ctx, "exporting recently played tracks to Cosmos", "error", err)
+			return err
+		}
+	}
+
+	return nil
+}
