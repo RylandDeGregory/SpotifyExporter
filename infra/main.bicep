@@ -9,6 +9,9 @@ param cosmosAccountName string = 'cosno-spotifyexp-${uniqueSuffix}'
 @description('Switch to enable/disable provisioning and exporting to a Cosmos DB NoSQL Account. Default: false')
 param cosmosEnabled bool = false
 
+@description('Switch to enable/disable Free Tier for the Cosmos DB NoSQL Account. Default: true')
+param cosmosFreeTierEnabled bool = true
+
 @description('Function App name. Default: func-spotifyexp-$<uniqueSuffix>')
 param functionAppName string = 'func-spotifyexp-${uniqueSuffix}'
 
@@ -23,6 +26,9 @@ param functionSubnetAddressPrefix string = '10.0.0.0/27'
 
 @description('Flex Consumption integration subnet name. Default: snet-functionAppVirtualNetworkIntegration')
 param functionSubnetName string = 'snet-functionAppVirtualNetworkIntegration'
+
+@description('Switch to enable/disable provisioning of the GitHub Actions CI/CD configuration. Default: true')
+param cicdEnabled bool = true
 
 @description('GitHub branch authorized to deploy the Function App.')
 param githubBranch string
@@ -97,7 +103,8 @@ module compute 'modules/compute.bicep' = {
   name: 'Compute'
   params: {
     appInsightsConnectionString: monitoring.outputs.appInsightsConnectionString
-    cosmosDocumentEndpoint: cosmosEnabled ? cosmos!.outputs.documentEndpoint : ''
+    cosmosAccountName: cosmosEnabled ? cosmos!.outputs.cosmosAccountName : ''
+    cosmosDatabaseName: cosmosEnabled ? cosmosDatabaseName : ''
     cosmosEnabled: cosmosEnabled
     deploymentStorageContainerUrl: storage.outputs.deploymentStorageContainerUrl
     functionAppName: functionAppName
@@ -111,7 +118,7 @@ module compute 'modules/compute.bicep' = {
   }
 }
 
-module cicd 'modules/cicd.bicep' = {
+module cicd 'modules/cicd.bicep' = if (cicdEnabled) {
   name: 'CICD'
   params: {
     githubBranch: githubBranch
@@ -127,6 +134,7 @@ module cosmos 'modules/cosmos.bicep' = if (cosmosEnabled) {
     containerNames: cosmosContainerNames
     databaseName: cosmosDatabaseName
     cosmosAccountName: cosmosAccountName
+    cosmosFreeTierEnabled: cosmosFreeTierEnabled
     location: location
     logAnalyticsWorkspaceId: monitoring.outputs.logAnalyticsWorkspaceId
     logsEnabled: logsEnabled
@@ -185,9 +193,10 @@ module storage 'modules/storage.bicep' = {
     logAnalyticsWorkspaceId: monitoring.outputs.logAnalyticsWorkspaceId
     logsEnabled: logsEnabled
     storageAccountName: storageAccountName
+    storageExportEnabled: storageExportEnabled
     subnetId: network.outputs.subnetId
   }
 }
 
-output githubActionsClientId string = cicd.outputs.clientId
+output githubActionsClientId string = cicdEnabled ? cicd!.outputs.clientId : ''
 output tenantId string = tenant().tenantId

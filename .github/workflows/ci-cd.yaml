@@ -1,32 +1,31 @@
 name: Deploy Function App
 
 on:
-  push:
-    branches:
-      - master
-    paths:
-      - '.github/workflows/ci-cd.yaml'
-      - 'infra/**'
-      - 'SpotifyExporter/**'
   pull_request:
     branches:
       - master
     paths:
-      - '.github/workflows/ci-cd.yaml'
-      - 'infra/**'
-      - 'SpotifyExporter/**'
+      - ".github/workflows/ci-cd.yaml"
+      - "infra/**"
+      - "SpotifyExporter/**"
+  push:
+    branches:
+      - master
+    paths:
+      - ".github/workflows/ci-cd.yaml"
+      - "infra/**"
+      - "SpotifyExporter/**"
   workflow_dispatch:
 
 env:
   AZ_FUNC_CLI_VERSION: 4.16.1
-  GO_VERSION: 1.27.4
 
 jobs:
   build:
     name: Build deployment artifacts
-    runs-on: ubuntu-latest
     permissions:
       contents: read
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,8 +33,8 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # 7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: SpotifyExporter/go.sum
+          go-version-file: SpotifyExporter/go.mod
 
       - name: Run Go tests
         working-directory: SpotifyExporter
@@ -54,21 +53,21 @@ jobs:
       - name: Upload deployment artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
+          if-no-files-found: error
           name: deployment-artifacts
           path: |
             infra/main.json
             SpotifyExporter.zip
-          if-no-files-found: error
           retention-days: 7
 
   deploy:
-    name: Deploy to Flex Consumption
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    name: Deploy to Flex Consumption
     needs: build
-    runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
+    runs-on: ubuntu-latest
     steps:
       - name: Download deployment artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -80,25 +79,25 @@ jobs:
         uses: azure/login@532459ea530d8321f2fb9bb10d1e0bcf23869a43 # v3.0.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
 
       - name: Deploy infrastructure incrementally
         uses: Azure/arm-deploy@a1361c2c2cd398621955b16ca32e01c65ea340f5 # v2.0.0
         with:
-          scope: resourcegroup
-          subscriptionId: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          resourceGroupName: ${{ secrets.AZURE_RESOURCE_GROUP }}
-          template: artifacts/infra/main.json
+          deploymentMode: Incremental
+          deploymentName: SpotifyExporter-main
+          failOnStdErr: false
           parameters: >
-            uniqueSuffix=${{ secrets.AZURE_UNIQUE_SUFFIX }}
             githubBranch=${{ github.ref_name }}
             githubOwner=${{ github.repository_owner }}
             githubRepository=${{ github.event.repository.name }}
             keyVaultSecretsEnabled=false
-          deploymentMode: Incremental
-          deploymentName: SpotifyExporter-main
-          failOnStdErr: false
+            uniqueSuffix=${{ secrets.AZURE_UNIQUE_SUFFIX }}
+          resourceGroupName: ${{ secrets.AZURE_RESOURCE_GROUP }}
+          scope: resourcegroup
+          subscriptionId: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          template: artifacts/infra/main.json
 
       - name: Deploy Function App package
         uses: Azure/functions-action@bc63708cc6539760eea18d8a7de4ce8ef5fdf593 # v1.5.6

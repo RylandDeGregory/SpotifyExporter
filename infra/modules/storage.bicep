@@ -13,7 +13,11 @@ param subnetId string
 @description('Storage Account name.')
 param storageAccountName string
 
+@description('Switch to enable/disable provisioning of the container for CSV exports.')
+param storageExportEnabled bool
+
 var deploymentStorageContainerName = 'app-package'
+var exportStorageContainerName = 'spotify'
 
 resource storageAccount 'Microsoft.Storage/storageAccounts@2026-04-01' = {
   name: storageAccountName
@@ -46,6 +50,13 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2026-04-01' = {
 
     resource deploymentContainer 'containers' = {
       name: deploymentStorageContainerName
+      properties: {
+        publicAccess: 'None'
+      }
+    }
+
+    resource exportContainer 'containers' = if (storageExportEnabled) {
+      name: exportStorageContainerName
       properties: {
         publicAccess: 'None'
       }

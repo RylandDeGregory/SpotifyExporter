@@ -11,7 +11,7 @@ import (
 )
 
 // azureExportPlaylistsName is the Azure Storage blob path prefix and Cosmos container name for playlist exports.
-const azureExportPlaylistsName = "Playlists"
+const azureExportPlaylistsName = "Playlist"
 
 // spotifyPlaylist represents the Spotify API response for a user's playlist.
 type spotifyPlaylist struct {

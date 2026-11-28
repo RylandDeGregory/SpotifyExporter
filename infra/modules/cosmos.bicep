@@ -4,6 +4,9 @@ param containerNames array
 @description('Cosmos DB Account name.')
 param cosmosAccountName string
 
+@description('Switch to enable/disable Free Tier for the Cosmos DB Account.')
+param cosmosFreeTierEnabled bool
+
 @description('Name of the Cosmos DB SQL database.')
 param databaseName string
 
@@ -20,7 +23,7 @@ resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2026-03-15' = {
   name: toLower(cosmosAccountName)
   location: location
   properties: {
-    enableFreeTier: true
+    enableFreeTier: cosmosFreeTierEnabled
     databaseAccountOfferType: 'Standard'
     consistencyPolicy: {
       defaultConsistencyLevel: 'Session'
@@ -97,4 +100,3 @@ resource cosmosDiagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05
 
 output cosmosAccountId string = cosmosAccount.id
 output cosmosAccountName string = cosmosAccount.name
-output documentEndpoint string = cosmosAccount.properties.documentEndpoint
