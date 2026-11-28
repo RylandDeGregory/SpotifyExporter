@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// azureExportPlaylistsName is the Azure Storage blob path prefix and Cosmos container name for playlist exports.
-const azureExportPlaylistsName = "Playlist"
+// azureExportPlaylistName is the Azure Storage blob path prefix and Cosmos container name for playlist exports.
+const azureExportPlaylistName = "Playlist"
 
 // spotifyPlaylist represents the Spotify API response for a user's playlist.
 type spotifyPlaylist struct {
@@ -238,7 +238,7 @@ func exportPlaylistItemsToBlob(ctx context.Context, tracks []spotifyPlaylistTrac
 		return fmt.Errorf("generating CSV from playlist tracks: %w", err)
 	}
 
-	blobName := getSpotifyBlobName(azureExportPlaylistsName)
+	blobName := getSpotifyBlobName(azureExportPlaylistName)
 	if err := uploadBlobBuffer(ctx, spotifyBlobContainerName, blobName, []byte(tracksCSV)); err != nil {
 		return fmt.Errorf("uploading playlist tracks CSV to Azure Blob Storage: %w", err)
 	}
@@ -256,11 +256,11 @@ func exportPlaylistItemsToCosmos(ctx context.Context, tracks []spotifyPlaylistTr
 	}
 
 	for _, document := range documents {
-		if err := uploadCosmosDocument(ctx, azureExportPlaylistsName, document.ID, document.Body); err != nil {
+		if err := uploadCosmosDocument(ctx, azureExportPlaylistName, document.ID, document.Body); err != nil {
 			return fmt.Errorf("uploading playlist track to Cosmos: %w", err)
 		}
 	}
 
-	slog.InfoContext(ctx, "Uploaded playlist tracks to Cosmos", "container", azureExportPlaylistsName, "documents", len(documents))
+	slog.InfoContext(ctx, "Uploaded playlist tracks to Cosmos", "container", azureExportPlaylistName, "documents", len(documents))
 	return nil
 }
