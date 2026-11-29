@@ -185,6 +185,18 @@ az deployment group create `
 
 This CLI command provisions or updates Azure infrastructure only. It does not build or publish the Go application. The repository's workflow performs the separate `func pack` and Flex Consumption One Deploy steps on an authorized `master` push or an appropriately trusted manual run.
 
+### Manual application deployment
+
+To publish the application without GitHub Actions, run the following from [SpotifyExporter/](SpotifyExporter). The commands compile the Go worker for Linux x64 and deploy it to Functions Flex Consumption:
+
+```powershell
+az login
+cd SpotifyExporter
+func azure functionapp publish func-spotifyexp-<UNIQUE_SUFFIX>
+```
+
+Do not use the Azure VS Code extension's **Deploy to Function App...**. It triggers a remote build that leaves the Function App with no functions.
+
 ## Contact and Contribute
 
 If you run into any problems with this repo, or if you have any questions, please open an issue.
