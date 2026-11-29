@@ -302,6 +302,83 @@ func getPlaylistHandler(w http.ResponseWriter, r *http.Request) {
 	w.Write(output)
 }
 
+func getRecentlyPlayedHandler(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	slog.InfoContext(
+		ctx,
+		"Processing HTTP Trigger for getRecentlyPlayedHandler",
+		"path", r.URL.Path,
+	)
+
+	pagination := r.URL.Query().Get("paginate") == "true"
+	outputFormat := r.URL.Query().Get("format")
+	destination := r.URL.Query().Get("destination")
+	if outputFormat != "csv" && outputFormat != "json" {
+		slog.ErrorContext(ctx, "Unsupported output format", "format", outputFormat)
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte("Unsupported output format. Only 'csv' and 'json' are supported."))
+		return
+	}
+
+	accessToken, err := getSpotifyAccessToken(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "getting Spotify access token", "error", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte("Error getting Spotify access token"))
+		return
+	}
+
+	tracks, err := fetchRecentlyPlayed(ctx, accessToken, pagination)
+	if err != nil {
+		slog.ErrorContext(ctx, "fetching recently played tracks", "error", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte("Error fetching recently played tracks"))
+		return
+	}
+
+	output := []byte{}
+	switch outputFormat {
+	case "csv":
+		csv, err := generateRecentlyPlayedCSV(ctx, tracks)
+		if err != nil {
+			slog.ErrorContext(ctx, "generating CSV from recently played tracks", "error", err)
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte("Error generating CSV from recently played tracks"))
+			return
+		}
+		output = []byte(csv)
+	case "json":
+		jsonData, err := json.MarshalIndent(tracks, "", "  ")
+		if err != nil {
+			slog.ErrorContext(ctx, "generating JSON from recently played tracks", "error", err)
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte("Error generating JSON from recently played tracks"))
+			return
+		}
+		output = jsonData
+	}
+
+	switch destination {
+	case "blob":
+		if err := exportRecentlyPlayedToBlob(ctx, tracks); err != nil {
+			slog.ErrorContext(ctx, "exporting recently played tracks to blob", "error", err)
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte("Error exporting recently played tracks to blob"))
+			return
+		}
+	case "cosmos":
+		if err := exportRecentlyPlayedToCosmos(ctx, tracks); err != nil {
+			slog.ErrorContext(ctx, "exporting recently played tracks to Cosmos", "error", err)
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte("Error exporting recently played tracks to Cosmos"))
+			return
+		}
+	}
+
+	w.WriteHeader(http.StatusOK)
+	w.Write(output)
+}
+
 // spotifyUpdateWeekly handles the weekly update for Spotify data.
 //
 // It fetches the user's library, followed artists, and playlists, then exports

@@ -27,6 +27,11 @@ func main() {
 		sdk.WithAuth("function"),
 		sdk.WithRoute("playlist"),
 	)
+	app.HTTP("GetRecentlyPlayed", getRecentlyPlayedHandler,
+		sdk.WithMethods("GET"),
+		sdk.WithAuth("function"),
+		sdk.WithRoute("recently-played"),
+	)
 	app.Timer("SpotifyUpdateWeekly", spotifyUpdateWeekly, sdk.WithSchedule("0 0 0 * * Sun"))                           // Every Sunday at midnight.
 	app.Timer("SpotifyRecentlyPlayedUpdateHourly", spotifyUpdateRecentlyPlayedHourly, sdk.WithSchedule("0 0 * * * *")) // Every hour.
 
