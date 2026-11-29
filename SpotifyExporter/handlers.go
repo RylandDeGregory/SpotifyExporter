@@ -23,7 +23,7 @@ func greetUserHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	slog.InfoContext(
 		ctx,
-		"Processing HTTP Trigger",
+		"Processing HTTP Trigger for greetUserHandler",
 		"path", r.URL.Path,
 	)
 
@@ -55,7 +55,7 @@ func getLibraryHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	slog.InfoContext(
 		ctx,
-		"Processing HTTP Trigger for GetLibraryHandler",
+		"Processing HTTP Trigger for getLibraryHandler",
 		"path", r.URL.Path,
 	)
 
@@ -136,7 +136,7 @@ func getFollowingHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	slog.InfoContext(
 		ctx,
-		"Processing HTTP Trigger for GetFollowingHandler",
+		"Processing HTTP Trigger for getFollowingHandler",
 		"path", r.URL.Path,
 	)
 
@@ -209,15 +209,15 @@ func getFollowingHandler(w http.ResponseWriter, r *http.Request) {
 	w.Write(output)
 }
 
-// getPlaylistsHandler returns the tracks from the user's Spotify playlists.
+// getPlaylistHandler returns the tracks from the user's Spotify playlists.
 //
 // It supports pagination, CSV or JSON output, and optional export to Azure Blob
 // Storage or Azure Cosmos DB.
-func getPlaylistsHandler(w http.ResponseWriter, r *http.Request) {
+func getPlaylistHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	slog.InfoContext(
 		ctx,
-		"Processing HTTP Trigger for GetPlaylistsHandler",
+		"Processing HTTP Trigger for getPlaylistHandler",
 		"path", r.URL.Path,
 	)
 
@@ -309,7 +309,7 @@ func getPlaylistsHandler(w http.ResponseWriter, r *http.Request) {
 func spotifyUpdateWeekly(ctx context.Context, timer bindings.TimerInfo) error {
 	slog.InfoContext(
 		ctx,
-		"Processing Timer Trigger for SpotifyUpdateWeekly",
+		"Processing Timer Trigger for spotifyUpdateWeekly",
 		"timer_ran_at", timer.ScheduleStatus.Next,
 	)
 
@@ -401,7 +401,7 @@ func spotifyUpdateWeekly(ctx context.Context, timer bindings.TimerInfo) error {
 func spotifyUpdateRecentlyPlayedHourly(ctx context.Context, timer bindings.TimerInfo) error {
 	slog.InfoContext(
 		ctx,
-		"Processing Timer Trigger for SpotifyUpdateRecentlyPlayedHourly",
+		"Processing Timer Trigger for spotifyUpdateRecentlyPlayedHourly",
 		"timer_ran_at", timer.ScheduleStatus.Next,
 	)
 
