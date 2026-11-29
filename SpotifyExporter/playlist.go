@@ -215,8 +215,10 @@ func generatePlaylistItemsCosmosDocuments(ctx context.Context, tracks []spotifyP
 
 	documents := make([]cosmosDocument, 0, len(tracks))
 	for _, track := range tracks {
+		// Local files and unavailable tracks have no Spotify ID, so they cannot be stored.
 		if track.Track.ID == "" {
-			return nil, fmt.Errorf("cannot generate Cosmos document for Spotify playlist track without an ID")
+			slog.WarnContext(ctx, "Skipping playlist track without a Spotify ID for Cosmos export", "playlist", track.Playlist.Name, "track", track.Track.Name, "uri", track.Track.URI)
+			continue
 		}
 
 		export := track.toExportFormat()
