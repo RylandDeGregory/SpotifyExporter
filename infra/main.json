@@ -5,8 +5,8 @@
   "metadata": {
     "_generator": {
       "name": "bicep",
-      "version": "0.46.1.21595",
-      "templateHash": "9823736055315624836"
+      "version": "0.49.2.45890",
+      "templateHash": "8112613846216551223"
     }
   },
   "parameters": {
@@ -15,6 +15,20 @@
       "defaultValue": "[format('appi-spotifyexp-{0}', parameters('uniqueSuffix'))]",
       "metadata": {
         "description": "Application Insights name. Default: appi-spotifyexp-$<uniqueSuffix>"
+      }
+    },
+    "appServicePlanName": {
+      "type": "string",
+      "defaultValue": "[format('asp-spotifyexp-{0}', parameters('uniqueSuffix'))]",
+      "metadata": {
+        "description": "Flex Consumption App Service Plan name. Default: asp-spotifyexp-$<uniqueSuffix>"
+      }
+    },
+    "cicdEnabled": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Switch to enable/disable provisioning of the GitHub Actions CI/CD configuration. Default: true"
       }
     },
     "cosmosAccountName": {
@@ -31,11 +45,11 @@
         "description": "Switch to enable/disable provisioning and exporting to a Cosmos DB NoSQL Account. Default: false"
       }
     },
-    "functionAppName": {
-      "type": "string",
-      "defaultValue": "[format('func-spotifyexp-{0}', parameters('uniqueSuffix'))]",
+    "cosmosFreeTierEnabled": {
+      "type": "bool",
+      "defaultValue": true,
       "metadata": {
-        "description": "Function App name. Default: func-spotifyexp-$<uniqueSuffix>"
+        "description": "Switch to use the Cosmos DB Free Tier with provisioned throughput. When false, the account is serverless. Default: true"
       }
     },
     "functionAppManagedIdentityName": {
@@ -45,11 +59,11 @@
         "description": "Function App managed identity name. Default: mi-spotifyexp-$<uniqueSuffix>"
       }
     },
-    "appServicePlanName": {
+    "functionAppName": {
       "type": "string",
-      "defaultValue": "[format('asp-spotifyexp-{0}', parameters('uniqueSuffix'))]",
+      "defaultValue": "[format('func-spotifyexp-{0}', parameters('uniqueSuffix'))]",
       "metadata": {
-        "description": "Flex Consumption App Service Plan name. Default: asp-spotifyexp-$<uniqueSuffix>"
+        "description": "Function App name. Default: func-spotifyexp-$<uniqueSuffix>"
       }
     },
     "functionSubnetAddressPrefix": {
@@ -161,18 +175,18 @@
         "description": "A unique string to add as a suffix to all resources. Default: substring(uniqueString(resourceGroup().id), 0, 5)"
       }
     },
-    "virtualNetworkName": {
-      "type": "string",
-      "defaultValue": "[format('vnet-spotifyexp-{0}', parameters('uniqueSuffix'))]",
-      "metadata": {
-        "description": "Virtual network name. Default: vnet-spotifyexp-$<uniqueSuffix>"
-      }
-    },
     "virtualNetworkAddressPrefix": {
       "type": "string",
       "defaultValue": "10.0.0.0/24",
       "metadata": {
         "description": "Virtual network address prefix."
+      }
+    },
+    "virtualNetworkName": {
+      "type": "string",
+      "defaultValue": "[format('vnet-spotifyexp-{0}', parameters('uniqueSuffix'))]",
+      "metadata": {
+        "description": "Virtual network name. Default: vnet-spotifyexp-$<uniqueSuffix>"
       }
     }
   },
@@ -208,7 +222,11 @@
           "appInsightsConnectionString": {
             "value": "[reference('monitoring').outputs.appInsightsConnectionString.value]"
           },
-          "cosmosDocumentEndpoint": "[if(parameters('cosmosEnabled'), createObject('value', reference('cosmos').outputs.documentEndpoint.value), createObject('value', ''))]",
+          "appServicePlanName": {
+            "value": "[parameters('appServicePlanName')]"
+          },
+          "cosmosAccountName": "[if(parameters('cosmosEnabled'), createObject('value', reference('cosmos').outputs.cosmosAccountName.value), createObject('value', ''))]",
+          "cosmosDatabaseName": "[if(parameters('cosmosEnabled'), createObject('value', variables('cosmosDatabaseName')), createObject('value', ''))]",
           "cosmosEnabled": {
             "value": "[parameters('cosmosEnabled')]"
           },
@@ -218,17 +236,14 @@
           "functionAppName": {
             "value": "[parameters('functionAppName')]"
           },
-          "managedIdentityName": {
-            "value": "[parameters('functionAppManagedIdentityName')]"
-          },
           "keyVaultUri": {
             "value": "[reference('keyVault').outputs.keyVaultUri.value]"
           },
           "location": {
             "value": "[parameters('location')]"
           },
-          "appServicePlanName": {
-            "value": "[parameters('appServicePlanName')]"
+          "managedIdentityName": {
+            "value": "[parameters('functionAppManagedIdentityName')]"
           },
           "storageAccountName": {
             "value": "[reference('storage').outputs.storageAccountName.value]"
@@ -246,8 +261,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.46.1.21595",
-              "templateHash": "10590073018080957513"
+              "version": "0.49.2.45890",
+              "templateHash": "9444208197236291477"
             }
           },
           "parameters": {
@@ -263,10 +278,16 @@
                 "description": "Flex Consumption plan name."
               }
             },
-            "cosmosDocumentEndpoint": {
+            "cosmosAccountName": {
               "type": "string",
               "metadata": {
-                "description": "Document (SQL) endpoint of the Cosmos DB Account. Empty when Cosmos is disabled."
+                "description": "Cosmos DB Account name. Empty when Cosmos is disabled."
+              }
+            },
+            "cosmosDatabaseName": {
+              "type": "string",
+              "metadata": {
+                "description": "Cosmos DB SQL database name. Empty when Cosmos is disabled."
               }
             },
             "cosmosEnabled": {
@@ -354,12 +375,13 @@
               "properties": {
                 "APPLICATIONINSIGHTS_AUTHENTICATION_STRING": "[format('ClientId={0};Authorization=AAD', reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('managedIdentityName')), '2023-01-31').clientId)]",
                 "APPLICATIONINSIGHTS_CONNECTION_STRING": "[parameters('appInsightsConnectionString')]",
+                "AZURE_CLIENT_ID": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('managedIdentityName')), '2023-01-31').clientId]",
+                "AZURE_COSMOS_ACCOUNT_URL": "[coalesce(tryGet(if(parameters('cosmosEnabled'), reference(resourceId('Microsoft.DocumentDB/databaseAccounts', parameters('cosmosAccountName')), '2026-03-15', 'full'), null()), 'properties', 'documentEndpoint'), '')]",
+                "AZURE_COSMOS_DATABASE_NAME": "[parameters('cosmosDatabaseName')]",
+                "AZURE_STORAGE_ACCOUNT_URL": "[reference(resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName')), '2026-04-01').primaryEndpoints.blob]",
                 "AzureWebJobsStorage__accountName": "[parameters('storageAccountName')]",
                 "AzureWebJobsStorage__clientId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('managedIdentityName')), '2023-01-31').clientId]",
                 "AzureWebJobsStorage__credential": "managedidentity",
-                "COSMOS_CONNECTION_STRING__accountEndpoint": "[if(parameters('cosmosEnabled'), parameters('cosmosDocumentEndpoint'), '')]",
-                "COSMOS_CONNECTION_STRING__clientId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('managedIdentityName')), '2023-01-31').clientId]",
-                "COSMOS_CONNECTION_STRING__credential": "managedidentity",
                 "COSMOS_ENABLED": "[format('{0}', parameters('cosmosEnabled'))]",
                 "FUNCTIONS_EXTENSION_VERSION": "~4",
                 "PLAYLIST_TYPE": "User",
@@ -401,12 +423,12 @@
               "name": "[parameters('appServicePlanName')]",
               "location": "[parameters('location')]",
               "kind": "functionapp",
+              "properties": {
+                "reserved": true
+              },
               "sku": {
                 "name": "FC1",
                 "tier": "FlexConsumption"
-              },
-              "properties": {
-                "reserved": true
               }
             },
             {
@@ -420,42 +442,42 @@
               "apiVersion": "2024-04-01",
               "name": "[parameters('functionAppName')]",
               "location": "[parameters('location')]",
-              "kind": "functionapp,linux",
               "identity": {
                 "type": "UserAssigned",
                 "userAssignedIdentities": {
                   "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('managedIdentityName')))]": {}
                 }
               },
+              "kind": "functionapp,linux",
               "properties": {
-                "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', parameters('appServicePlanName'))]",
+                "functionAppConfig": {
+                  "deployment": {
+                    "storage": {
+                      "authentication": {
+                        "type": "UserAssignedIdentity",
+                        "userAssignedIdentityResourceId": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('managedIdentityName'))]"
+                      },
+                      "type": "blobContainer",
+                      "value": "[parameters('deploymentStorageContainerUrl')]"
+                    }
+                  },
+                  "runtime": {
+                    "name": "go",
+                    "version": "1.0"
+                  },
+                  "scaleAndConcurrency": {
+                    "instanceMemoryMB": "[parameters('instanceMemoryMB')]",
+                    "maximumInstanceCount": "[parameters('maximumInstanceCount')]"
+                  }
+                },
                 "httpsOnly": true,
                 "keyVaultReferenceIdentity": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('managedIdentityName'))]",
-                "virtualNetworkSubnetId": "[parameters('subnetId')]",
+                "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', parameters('appServicePlanName'))]",
                 "siteConfig": {
                   "minTlsVersion": "1.2",
                   "vnetRouteAllEnabled": true
                 },
-                "functionAppConfig": {
-                  "deployment": {
-                    "storage": {
-                      "type": "blobContainer",
-                      "value": "[parameters('deploymentStorageContainerUrl')]",
-                      "authentication": {
-                        "type": "UserAssignedIdentity",
-                        "userAssignedIdentityResourceId": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('managedIdentityName'))]"
-                      }
-                    }
-                  },
-                  "scaleAndConcurrency": {
-                    "maximumInstanceCount": "[parameters('maximumInstanceCount')]",
-                    "instanceMemoryMB": "[parameters('instanceMemoryMB')]"
-                  },
-                  "runtime": {
-                    "name": "powershell",
-                    "version": "7.6"
-                  }
-                }
+                "virtualNetworkSubnetId": "[parameters('subnetId')]"
               },
               "dependsOn": [
                 "[resourceId('Microsoft.Web/serverfarms', parameters('appServicePlanName'))]",
@@ -492,6 +514,7 @@
       ]
     },
     "cicd": {
+      "condition": "[parameters('cicdEnabled')]",
       "type": "Microsoft.Resources/deployments",
       "apiVersion": "2025-04-01",
       "name": "CICD",
@@ -520,8 +543,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.46.1.21595",
-              "templateHash": "17946542292281316643"
+              "version": "0.49.2.45890",
+              "templateHash": "1893668230705902235"
             }
           },
           "parameters": {
@@ -581,9 +604,9 @@
               "apiVersion": "2022-04-01",
               "name": "[guid(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'mi-github-spotifyexport'), resourceGroup().id, variables('ownerRoleId'))]",
               "properties": {
-                "roleDefinitionId": "[variables('ownerRoleId')]",
                 "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'mi-github-spotifyexport'), '2024-11-30').principalId]",
-                "principalType": "ServicePrincipal"
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[variables('ownerRoleId')]"
               },
               "dependsOn": [
                 "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', 'mi-github-spotifyexport')]"
@@ -613,11 +636,14 @@
           "containerNames": {
             "value": "[variables('cosmosContainerNames')]"
           },
-          "databaseName": {
-            "value": "[variables('cosmosDatabaseName')]"
-          },
           "cosmosAccountName": {
             "value": "[parameters('cosmosAccountName')]"
+          },
+          "cosmosFreeTierEnabled": {
+            "value": "[parameters('cosmosFreeTierEnabled')]"
+          },
+          "databaseName": {
+            "value": "[variables('cosmosDatabaseName')]"
           },
           "location": {
             "value": "[parameters('location')]"
@@ -627,6 +653,9 @@
           },
           "logsEnabled": {
             "value": "[parameters('logsEnabled')]"
+          },
+          "subnetId": {
+            "value": "[reference('network').outputs.subnetId.value]"
           }
         },
         "template": {
@@ -635,8 +664,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.46.1.21595",
-              "templateHash": "4518849137070754409"
+              "version": "0.49.2.45890",
+              "templateHash": "9030571607416060368"
             }
           },
           "parameters": {
@@ -650,6 +679,12 @@
               "type": "string",
               "metadata": {
                 "description": "Cosmos DB Account name."
+              }
+            },
+            "cosmosFreeTierEnabled": {
+              "type": "bool",
+              "metadata": {
+                "description": "Switch to enable/disable Free Tier for the Cosmos DB Account."
               }
             },
             "databaseName": {
@@ -675,6 +710,12 @@
               "metadata": {
                 "description": "Switch to enable/disable DiagnosticSettings for the resources."
               }
+            },
+            "subnetId": {
+              "type": "string",
+              "metadata": {
+                "description": "Resource ID of the Function App integration subnet allowed through the Cosmos DB firewall."
+              }
             }
           },
           "resources": [
@@ -689,24 +730,24 @@
               "properties": {
                 "resource": {
                   "id": "[parameters('containerNames')[copyIndex()]]",
-                  "partitionKey": {
-                    "paths": [
-                      "/id"
-                    ],
-                    "kind": "Hash"
-                  },
                   "indexingPolicy": {
-                    "indexingMode": "consistent",
                     "automatic": true,
+                    "excludedPaths": [
+                      {
+                        "path": "/_etag/?"
+                      }
+                    ],
                     "includedPaths": [
                       {
                         "path": "/*"
                       }
                     ],
-                    "excludedPaths": [
-                      {
-                        "path": "/_etag/?"
-                      }
+                    "indexingMode": "consistent"
+                  },
+                  "partitionKey": {
+                    "kind": "Hash",
+                    "paths": [
+                      "/id"
                     ]
                   }
                 }
@@ -720,6 +761,7 @@
               "apiVersion": "2026-03-15",
               "name": "[format('{0}/{1}', toLower(parameters('cosmosAccountName')), parameters('databaseName'))]",
               "properties": {
+                "options": "[if(parameters('cosmosFreeTierEnabled'), createObject('throughput', 1000), createObject())]",
                 "resource": {
                   "id": "[parameters('databaseName')]"
                 }
@@ -734,18 +776,25 @@
               "name": "[toLower(parameters('cosmosAccountName'))]",
               "location": "[parameters('location')]",
               "properties": {
-                "enableFreeTier": true,
-                "databaseAccountOfferType": "Standard",
+                "capabilities": "[if(parameters('cosmosFreeTierEnabled'), createArray(), createArray(createObject('name', 'EnableServerless')))]",
                 "consistencyPolicy": {
                   "defaultConsistencyLevel": "Session"
                 },
+                "databaseAccountOfferType": "Standard",
+                "disableLocalAuth": true,
+                "enableFreeTier": "[parameters('cosmosFreeTierEnabled')]",
                 "locations": [
                   {
                     "locationName": "[parameters('location')]"
                   }
                 ],
-                "disableLocalAuth": true,
-                "isVirtualNetworkFilterEnabled": false
+                "networkAclBypass": "None",
+                "publicNetworkAccess": "Enabled",
+                "virtualNetworkRules": [
+                  {
+                    "id": "[parameters('subnetId')]"
+                  }
+                ]
               }
             },
             {
@@ -782,16 +831,13 @@
             "cosmosAccountName": {
               "type": "string",
               "value": "[toLower(parameters('cosmosAccountName'))]"
-            },
-            "documentEndpoint": {
-              "type": "string",
-              "value": "[reference(resourceId('Microsoft.DocumentDB/databaseAccounts', toLower(parameters('cosmosAccountName'))), '2026-03-15').documentEndpoint]"
             }
           }
         }
       },
       "dependsOn": [
-        "monitoring"
+        "monitoring",
+        "network"
       ]
     },
     "keyVault": {
@@ -838,8 +884,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.46.1.21595",
-              "templateHash": "5278345260899267869"
+              "version": "0.49.2.45890",
+              "templateHash": "11975626014787951520"
             }
           },
           "parameters": {
@@ -941,18 +987,11 @@
               "name": "[parameters('keyVaultName')]",
               "location": "[parameters('location')]",
               "properties": {
-                "sku": {
-                  "family": "A",
-                  "name": "standard"
-                },
                 "enableRbacAuthorization": true,
                 "enableSoftDelete": true,
                 "enabledForDeployment": false,
                 "enabledForDiskEncryption": false,
                 "enabledForTemplateDeployment": false,
-                "publicNetworkAccess": "Enabled",
-                "softDeleteRetentionInDays": 30,
-                "tenantId": "[tenant().tenantId]",
                 "networkAcls": {
                   "bypass": "None",
                   "defaultAction": "Deny",
@@ -962,7 +1001,14 @@
                       "ignoreMissingVnetServiceEndpoint": false
                     }
                   ]
-                }
+                },
+                "publicNetworkAccess": "Enabled",
+                "sku": {
+                  "family": "A",
+                  "name": "standard"
+                },
+                "softDeleteRetentionInDays": 30,
+                "tenantId": "[tenant().tenantId]"
               }
             },
             {
@@ -1042,8 +1088,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.46.1.21595",
-              "templateHash": "3148930402995935411"
+              "version": "0.49.2.45890",
+              "templateHash": "12742551726968324003"
             }
           },
           "parameters": {
@@ -1178,8 +1224,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.46.1.21595",
-              "templateHash": "6112807534379893648"
+              "version": "0.49.2.45890",
+              "templateHash": "11536552291023067334"
             }
           },
           "parameters": {
@@ -1289,8 +1335,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.46.1.21595",
-              "templateHash": "4569494450009619838"
+              "version": "0.49.2.45890",
+              "templateHash": "3076008063671184734"
             }
           },
           "parameters": {
@@ -1316,26 +1362,11 @@
           },
           "variables": {
             "roles": [
-              {
-                "name": "Key Vault Secrets User",
-                "roleId": "4633458b-17de-408a-b874-0445c86b69e6"
-              },
-              {
-                "name": "Monitoring Metrics Publisher",
-                "roleId": "3913510d-42f4-4e42-8a64-420c390055eb"
-              },
-              {
-                "name": "Storage Blob Data Contributor",
-                "roleId": "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
-              },
-              {
-                "name": "Storage Queue Data Contributor",
-                "roleId": "974c5e8b-45b9-4653-ba55-5f855dd0fb88"
-              },
-              {
-                "name": "Storage Table Data Contributor",
-                "roleId": "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3"
-              }
+              "Key Vault Secrets User",
+              "Monitoring Metrics Publisher",
+              "Storage Blob Data Contributor",
+              "Storage Queue Data Contributor",
+              "Storage Table Data Contributor"
             ]
           },
           "resources": [
@@ -1346,11 +1377,11 @@
               },
               "type": "Microsoft.Authorization/roleAssignments",
               "apiVersion": "2022-04-01",
-              "name": "[guid(parameters('functionAppPrincipalId'), resourceGroup().id, variables('roles')[copyIndex()].roleId)]",
+              "name": "[guid(parameters('functionAppPrincipalId'), resourceGroup().id, roleDefinitions(variables('roles')[copyIndex()]).roleDefinitionId)]",
               "properties": {
-                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roles')[copyIndex()].roleId)]",
                 "principalId": "[parameters('functionAppPrincipalId')]",
-                "principalType": "ServicePrincipal"
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[roleDefinitions(variables('roles')[copyIndex()]).id]"
               }
             },
             {
@@ -1394,6 +1425,9 @@
           "storageAccountName": {
             "value": "[parameters('storageAccountName')]"
           },
+          "storageExportEnabled": {
+            "value": "[parameters('storageExportEnabled')]"
+          },
           "subnetId": {
             "value": "[reference('network').outputs.subnetId.value]"
           }
@@ -1404,8 +1438,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.46.1.21595",
-              "templateHash": "11347160236114579207"
+              "version": "0.49.2.45890",
+              "templateHash": "1819477765280289413"
             }
           },
           "parameters": {
@@ -1427,27 +1461,46 @@
                 "description": "Switch to enable/disable DiagnosticSettings for the resources."
               }
             },
-            "subnetId": {
-              "type": "string",
-              "metadata": {
-                "description": "Resource ID of the Function App integration subnet allowed through the storage firewall."
-              }
-            },
             "storageAccountName": {
               "type": "string",
               "metadata": {
                 "description": "Storage Account name."
               }
+            },
+            "storageExportEnabled": {
+              "type": "bool",
+              "metadata": {
+                "description": "Switch to enable/disable provisioning of the container for CSV exports."
+              }
+            },
+            "subnetId": {
+              "type": "string",
+              "metadata": {
+                "description": "Resource ID of the Function App integration subnet allowed through the storage firewall."
+              }
             }
           },
           "variables": {
-            "deploymentStorageContainerName": "app-package"
+            "deploymentStorageContainerName": "app-package",
+            "exportStorageContainerName": "spotify"
           },
           "resources": [
             {
               "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
               "apiVersion": "2026-04-01",
               "name": "[format('{0}/{1}/{2}', parameters('storageAccountName'), 'default', variables('deploymentStorageContainerName'))]",
+              "properties": {
+                "publicAccess": "None"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts/blobServices', parameters('storageAccountName'), 'default')]"
+              ]
+            },
+            {
+              "condition": "[parameters('storageExportEnabled')]",
+              "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+              "apiVersion": "2026-04-01",
+              "name": "[format('{0}/{1}/{2}', parameters('storageAccountName'), 'default', variables('exportStorageContainerName'))]",
               "properties": {
                 "publicAccess": "None"
               },
@@ -1470,15 +1523,10 @@
               "name": "[parameters('storageAccountName')]",
               "location": "[parameters('location')]",
               "kind": "StorageV2",
-              "sku": {
-                "name": "Standard_LRS"
-              },
               "properties": {
-                "publicNetworkAccess": "Enabled",
                 "allowBlobPublicAccess": false,
                 "allowSharedKeyAccess": false,
                 "minimumTlsVersion": "TLS1_2",
-                "supportsHttpsTrafficOnly": true,
                 "networkAcls": {
                   "bypass": "None",
                   "defaultAction": "Deny",
@@ -1488,7 +1536,12 @@
                       "id": "[parameters('subnetId')]"
                     }
                   ]
-                }
+                },
+                "publicNetworkAccess": "Enabled",
+                "supportsHttpsTrafficOnly": true
+              },
+              "sku": {
+                "name": "Standard_LRS"
               }
             },
             {
@@ -1542,7 +1595,7 @@
   "outputs": {
     "githubActionsClientId": {
       "type": "string",
-      "value": "[reference('cicd').outputs.clientId.value]"
+      "value": "[if(parameters('cicdEnabled'), reference('cicd').outputs.clientId.value, '')]"
     },
     "tenantId": {
       "type": "string",

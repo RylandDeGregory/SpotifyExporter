@@ -4,8 +4,11 @@ param appInsightsConnectionString string
 @description('Flex Consumption plan name.')
 param appServicePlanName string
 
-@description('Document (SQL) endpoint of the Cosmos DB Account. Empty when Cosmos is disabled.')
-param cosmosDocumentEndpoint string
+@description('Cosmos DB Account name. Empty when Cosmos is disabled.')
+param cosmosAccountName string
+
+@description('Cosmos DB SQL database name. Empty when Cosmos is disabled.')
+param cosmosDatabaseName string
 
 @description('Switch to enable/disable exporting to a Cosmos DB NoSQL Account.')
 param cosmosEnabled bool
@@ -43,16 +46,24 @@ param storageExportEnabled bool
 @description('Resource ID of the delegated Flex Consumption integration subnet.')
 param subnetId string
 
+resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2026-03-15' existing = if (cosmosEnabled) {
+  name: cosmosAccountName
+}
+
+resource storageAccount 'Microsoft.Storage/storageAccounts@2026-04-01' existing = {
+  name: storageAccountName
+}
+
 resource appServicePlan 'Microsoft.Web/serverfarms@2024-04-01' = {
   name: appServicePlanName
   location: location
   kind: 'functionapp'
+  properties: {
+    reserved: true
+  }
   sku: {
     name: 'FC1'
     tier: 'FlexConsumption'
-  }
-  properties: {
-    reserved: true
   }
 }
 
@@ -64,42 +75,42 @@ resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-
 resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
   name: functionAppName
   location: location
-  kind: 'functionapp,linux'
   identity: {
     type: 'UserAssigned'
     userAssignedIdentities: {
       '${managedIdentity.id}': {}
     }
   }
+  kind: 'functionapp,linux'
   properties: {
-    serverFarmId: appServicePlan.id
-    httpsOnly: true
-    keyVaultReferenceIdentity: managedIdentity.id
-    virtualNetworkSubnetId: subnetId
-    siteConfig: {
-      minTlsVersion: '1.2'
-      vnetRouteAllEnabled: true
-    }
     functionAppConfig: {
       deployment: {
         storage: {
-          type: 'blobContainer'
-          value: deploymentStorageContainerUrl
           authentication: {
             type: 'UserAssignedIdentity'
             userAssignedIdentityResourceId: managedIdentity.id
           }
+          type: 'blobContainer'
+          value: deploymentStorageContainerUrl
         }
       }
-      scaleAndConcurrency: {
-        maximumInstanceCount: maximumInstanceCount
-        instanceMemoryMB: instanceMemoryMB
-      }
       runtime: {
-        name: 'powershell'
-        version: '7.6'
+        name: 'go'
+        version: '1.0'
+      }
+      scaleAndConcurrency: {
+        instanceMemoryMB: instanceMemoryMB
+        maximumInstanceCount: maximumInstanceCount
       }
     }
+    httpsOnly: true
+    keyVaultReferenceIdentity: managedIdentity.id
+    serverFarmId: appServicePlan.id
+    siteConfig: {
+      minTlsVersion: '1.2'
+      vnetRouteAllEnabled: true
+    }
+    virtualNetworkSubnetId: subnetId
   }
 
   resource appSettings 'config' = {
@@ -107,12 +118,13 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
     properties: {
       APPLICATIONINSIGHTS_AUTHENTICATION_STRING: 'ClientId=${managedIdentity.properties.clientId};Authorization=AAD'
       APPLICATIONINSIGHTS_CONNECTION_STRING: appInsightsConnectionString
+      AZURE_CLIENT_ID: managedIdentity.properties.clientId
+      AZURE_COSMOS_ACCOUNT_URL: cosmosAccount.?properties.documentEndpoint ?? ''
+      AZURE_COSMOS_DATABASE_NAME: cosmosDatabaseName
+      AZURE_STORAGE_ACCOUNT_URL: storageAccount.properties.primaryEndpoints.blob
       AzureWebJobsStorage__accountName: storageAccountName
       AzureWebJobsStorage__clientId: managedIdentity.properties.clientId
       AzureWebJobsStorage__credential: 'managedidentity'
-      COSMOS_CONNECTION_STRING__accountEndpoint: cosmosEnabled ? cosmosDocumentEndpoint : ''
-      COSMOS_CONNECTION_STRING__clientId: managedIdentity.properties.clientId
-      COSMOS_CONNECTION_STRING__credential: 'managedidentity'
       COSMOS_ENABLED: '${cosmosEnabled}'
       FUNCTIONS_EXTENSION_VERSION: '~4'
       PLAYLIST_TYPE: 'User'

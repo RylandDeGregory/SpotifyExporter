@@ -4,6 +4,9 @@ param containerNames array
 @description('Cosmos DB Account name.')
 param cosmosAccountName string
 
+@description('Switch to enable/disable Free Tier for the Cosmos DB Account.')
+param cosmosFreeTierEnabled bool
+
 @description('Name of the Cosmos DB SQL database.')
 param databaseName string
 
@@ -16,27 +19,49 @@ param logAnalyticsWorkspaceId string
 @description('Switch to enable/disable DiagnosticSettings for the resources.')
 param logsEnabled bool
 
+@description('Resource ID of the Function App integration subnet allowed through the Cosmos DB firewall.')
+param subnetId string
+
 resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2026-03-15' = {
   name: toLower(cosmosAccountName)
   location: location
   properties: {
-    enableFreeTier: true
-    databaseAccountOfferType: 'Standard'
+    capabilities: cosmosFreeTierEnabled
+      ? []
+      : [
+          {
+            name: 'EnableServerless'
+          }
+        ]
     consistencyPolicy: {
       defaultConsistencyLevel: 'Session'
     }
+    databaseAccountOfferType: 'Standard'
+    disableLocalAuth: true
+    enableFreeTier: cosmosFreeTierEnabled
+    isVirtualNetworkFilterEnabled: true
     locations: [
       {
         locationName: location
       }
     ]
-    disableLocalAuth: true
-    isVirtualNetworkFilterEnabled: false
+    networkAclBypass: 'None'
+    publicNetworkAccess: 'Enabled'
+    virtualNetworkRules: [
+      {
+        id: subnetId
+      }
+    ]
   }
 
   resource cosmosDatabase 'sqlDatabases' = {
     name: databaseName
     properties: {
+      options: cosmosFreeTierEnabled
+        ? {
+            throughput: 1000
+          }
+        : {}
       resource: {
         id: databaseName
       }
@@ -48,24 +73,24 @@ resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2026-03-15' = {
         properties: {
           resource: {
             id: containerName
-            partitionKey: {
-              paths: [
-                '/id'
-              ]
-              kind: 'Hash'
-            }
             indexingPolicy: {
-              indexingMode: 'consistent'
               automatic: true
+              excludedPaths: [
+                {
+                  path: '/_etag/?'
+                }
+              ]
               includedPaths: [
                 {
                   path: '/*'
                 }
               ]
-              excludedPaths: [
-                {
-                  path: '/_etag/?'
-                }
+              indexingMode: 'consistent'
+            }
+            partitionKey: {
+              kind: 'Hash'
+              paths: [
+                '/id'
               ]
             }
           }
@@ -97,4 +122,3 @@ resource cosmosDiagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05
 
 output cosmosAccountId string = cosmosAccount.id
 output cosmosAccountName string = cosmosAccount.name
-output documentEndpoint string = cosmosAccount.properties.documentEndpoint

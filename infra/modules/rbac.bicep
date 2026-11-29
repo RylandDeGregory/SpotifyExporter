@@ -14,45 +14,21 @@ resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2026-03-15' existi
 // Built-in Azure RBAC Roles
 //See https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles
 var roles = [
-  {
-    name: 'Key Vault Secrets User'
-    roleId: '4633458b-17de-408a-b874-0445c86b69e6'
-  }
-  {
-    name: 'Monitoring Metrics Publisher'
-    roleId: '3913510d-42f4-4e42-8a64-420c390055eb'
-  }
-  {
-    name: 'Storage Blob Data Contributor'
-    roleId: 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
-  }
-  {
-    // Required for identity-based AzureWebJobsStorage
-    name: 'Storage Queue Data Contributor'
-    roleId: '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
-  }
-  {
-    // Required for identity-based AzureWebJobsStorage
-    name: 'Storage Table Data Contributor'
-    roleId: '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
-  }
-]
-
-resource roleDefinitions 'Microsoft.Authorization/roleDefinitions@2022-04-01' existing = [
-  for role in roles: {
-    scope: subscription()
-    name: role.roleId
-  }
+  'Key Vault Secrets User'
+  'Monitoring Metrics Publisher'
+  'Storage Blob Data Contributor'
+  'Storage Queue Data Contributor' // Required for identity-based AzureWebJobsStorage
+  'Storage Table Data Contributor' // Required for identity-based AzureWebJobsStorage
 ]
 
 resource roleAssignments 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
-  for (role, i) in roles: {
-    name: guid(functionAppPrincipalId, resourceGroup().id, role.roleId)
+  for role in roles: {
+    name: guid(functionAppPrincipalId, resourceGroup().id, roleDefinitions(role).roleDefinitionId)
     scope: resourceGroup()
     properties: {
-      roleDefinitionId: roleDefinitions[i].id
       principalId: functionAppPrincipalId
       principalType: 'ServicePrincipal'
+      roleDefinitionId: roleDefinitions(role).id
     }
   }
 ]

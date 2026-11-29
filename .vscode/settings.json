@@ -1,14 +1,21 @@
 {
-    "azureFunctions.deploySubpath": "src/",
-    "azureFunctions.projectLanguage": "PowerShell",
+    "azureFunctions.deploySubpath": "SpotifyExporter/",
+    "azureFunctions.projectLanguage": "Go",
     "azureFunctions.projectRuntime": "~4",
-    // This function app is deployed as a container image
+    "azureFunctions.projectSubpath": "SpotifyExporter",
     "azureFunctions.scmDoBuildDuringDeployment": false,
     "debug.internalConsoleOptions": "neverOpen",
+    "[bicep-params]": {
+        "editor.formatOnSave": true
+    },
     "[bicep]": {
         "editor.formatOnSave": true
     },
-    "[bicep-params]": {
-        "editor.formatOnSave": true
+    "[go]": {
+        "editor.codeActionsOnSave": {
+            "source.organizeImports": "explicit"
+        },
+        "editor.formatOnSave": true,
+        "editor.insertSpaces": false
     }
 }

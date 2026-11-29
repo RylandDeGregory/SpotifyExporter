@@ -1,16 +1,57 @@
-# Azure Functions artifacts
-bin
-obj
-appsettings.json
+# Azure Functions: local settings, secrets, build output
 local.settings.json
+appsettings.json
+.secrets
+secrets/
+.azurefunctions/
+.azure/
+bin/
+obj/
+publish/
+*.zip
 
-# Azurite artifacts
-__blobstorage__
-__queuestorage__
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Azurite (Storage emulator) artifacts
+__blobstorage__/
+__queuestorage__/
+__tablestorage__/
 __azurite_db*__.json
+AzuriteConfig
 
-# MacOS artifacts
-.DS_Store
+# Cosmos DB emulator artifacts
+cosmos-data/
+azurite-data/
 
-# local params files
+# Go
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.prof
+coverage.*
+go.work
+go.work.sum
+vendor/
+
+# PowerShell (Pester output)
+TestResults/
+testResults.xml
+
+# Bicep: environment-specific parameter files (compiled infra/main.json is tracked)
 *.bicepparam
+
+# Logs
+*.log
+
+# Editors / OS
+.vs/
+.idea/
+.DS_Store
+Thumbs.db
