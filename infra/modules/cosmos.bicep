@@ -26,6 +26,13 @@ resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2026-03-15' = {
   name: toLower(cosmosAccountName)
   location: location
   properties: {
+    capabilities: cosmosFreeTierEnabled
+      ? []
+      : [
+          {
+            name: 'EnableServerless'
+          }
+        ]
     consistencyPolicy: {
       defaultConsistencyLevel: 'Session'
     }
@@ -49,6 +56,11 @@ resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2026-03-15' = {
   resource cosmosDatabase 'sqlDatabases' = {
     name: databaseName
     properties: {
+      options: cosmosFreeTierEnabled
+        ? {
+            throughput: 1000
+          }
+        : {}
       resource: {
         id: databaseName
       }

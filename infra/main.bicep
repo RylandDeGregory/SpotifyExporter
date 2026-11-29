@@ -15,7 +15,7 @@ param cosmosAccountName string = 'cosno-spotifyexp-${uniqueSuffix}'
 @description('Switch to enable/disable provisioning and exporting to a Cosmos DB NoSQL Account. Default: false')
 param cosmosEnabled bool = false
 
-@description('Switch to enable/disable Free Tier for the Cosmos DB NoSQL Account. Default: true')
+@description('Switch to use the Cosmos DB Free Tier with provisioned throughput. When false, the account is serverless. Default: true')
 param cosmosFreeTierEnabled bool = true
 
 @description('Function App managed identity name. Default: mi-spotifyexp-$<uniqueSuffix>')

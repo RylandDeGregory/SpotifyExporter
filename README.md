@@ -86,7 +86,7 @@ Use the exact Bicep parameter names below. Provide non-empty `spotifyClientId`, 
 | --- | --- | --- |
 | `cicdEnabled` | `true` | Create or update the GitHub Actions deployment identity, OIDC credential, and role assignment. |
 | `cosmosEnabled` | `false` | Provision Cosmos DB, create the export containers, and enable Cosmos export. |
-| `cosmosFreeTierEnabled` | `true` | Use Cosmos DB free tier when `cosmosEnabled=true`. |
+| `cosmosFreeTierEnabled` | `true` | Use the Cosmos DB free tier with 1000 RU/s of provisioned throughput shared across the containers. When `false`, the account is serverless. The account type cannot be changed in place, so changing this on an existing Cosmos account requires deleting and recreating it. |
 | `keyVaultSecretsEnabled` | `true` | Create or update the three Spotify secrets. Set to `false` on re-deployments to preserve existing secret values. |
 | `logsEnabled` | `false` | Create Log Analytics diagnostic settings. This incurs additional Log Analytics cost. |
 | `storageExportEnabled` | `true` | Provision the `spotify` Blob container and enable CSV export. |
