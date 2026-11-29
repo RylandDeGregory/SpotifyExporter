@@ -48,6 +48,8 @@ jobs:
 
       - name: Create Go functions deployment package
         working-directory: SpotifyExporter
+        env:
+          FUNCTIONS_WORKER_RUNTIME: native
         run: func pack --output ..
 
       - name: Upload deployment artifacts

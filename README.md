@@ -44,7 +44,7 @@ After completing the login process, the user will receive an OAuth 2 Refresh Tok
 
 ## Function App deployment
 
-The workflow in [.github/workflows/ci-cd.yaml](.github/workflows/ci-cd.yaml) runs `func pack` from [SpotifyExporter/](SpotifyExporter) to create a ZIP archive containing the compiled Go binary and the Azure Functions `host.json`.
+The workflow in [.github/workflows/ci-cd.yaml](.github/workflows/ci-cd.yaml) runs `func pack` from [SpotifyExporter/](SpotifyExporter) to create a ZIP archive containing the compiled Go binary and the Azure Functions `host.json`. Because `local.settings.json` is not checked in, the workflow sets `FUNCTIONS_WORKER_RUNTIME=native` on that step so `func pack` can determine the worker runtime.
 
 Deploying [infra/main.bicep](infra/main.bicep) provisions or updates Azure resources only. It does not compile, package, upload, or activate the Go application; that requires a separate package deployment such as the workflow's Flex Consumption One Deploy step.
 
