@@ -40,8 +40,8 @@ var roles = [
 
 resource roleDefinitions 'Microsoft.Authorization/roleDefinitions@2022-04-01' existing = [
   for role in roles: {
-    scope: subscription()
     name: role.roleId
+    scope: subscription()
   }
 ]
 
@@ -50,9 +50,9 @@ resource roleAssignments 'Microsoft.Authorization/roleAssignments@2022-04-01' = 
     name: guid(functionAppPrincipalId, resourceGroup().id, role.roleId)
     scope: resourceGroup()
     properties: {
-      roleDefinitionId: roleDefinitions[i].id
       principalId: functionAppPrincipalId
       principalType: 'ServicePrincipal'
+      roleDefinitionId: roleDefinitions[i].id
     }
   }
 ]

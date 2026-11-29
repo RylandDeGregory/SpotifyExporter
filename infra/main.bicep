@@ -3,6 +3,12 @@
 @description('Application Insights name. Default: appi-spotifyexp-$<uniqueSuffix>')
 param appInsightsName string = 'appi-spotifyexp-${uniqueSuffix}'
 
+@description('Flex Consumption App Service Plan name. Default: asp-spotifyexp-$<uniqueSuffix>')
+param appServicePlanName string = 'asp-spotifyexp-${uniqueSuffix}'
+
+@description('Switch to enable/disable provisioning of the GitHub Actions CI/CD configuration. Default: true')
+param cicdEnabled bool = true
+
 @description('Cosmos DB Account name. Default: cosno-spotifyexp-$<uniqueSuffix>')
 param cosmosAccountName string = 'cosno-spotifyexp-${uniqueSuffix}'
 
@@ -12,23 +18,17 @@ param cosmosEnabled bool = false
 @description('Switch to enable/disable Free Tier for the Cosmos DB NoSQL Account. Default: true')
 param cosmosFreeTierEnabled bool = true
 
-@description('Function App name. Default: func-spotifyexp-$<uniqueSuffix>')
-param functionAppName string = 'func-spotifyexp-${uniqueSuffix}'
-
 @description('Function App managed identity name. Default: mi-spotifyexp-$<uniqueSuffix>')
 param functionAppManagedIdentityName string = 'mi-spotifyexp-${uniqueSuffix}'
 
-@description('Flex Consumption App Service Plan name. Default: asp-spotifyexp-$<uniqueSuffix>')
-param appServicePlanName string = 'asp-spotifyexp-${uniqueSuffix}'
+@description('Function App name. Default: func-spotifyexp-$<uniqueSuffix>')
+param functionAppName string = 'func-spotifyexp-${uniqueSuffix}'
 
 @description('Flex Consumption integration subnet address prefix.')
 param functionSubnetAddressPrefix string = '10.0.0.0/27'
 
 @description('Flex Consumption integration subnet name. Default: snet-functionAppVirtualNetworkIntegration')
 param functionSubnetName string = 'snet-functionAppVirtualNetworkIntegration'
-
-@description('Switch to enable/disable provisioning of the GitHub Actions CI/CD configuration. Default: true')
-param cicdEnabled bool = true
 
 @description('GitHub branch authorized to deploy the Function App.')
 param githubBranch string
@@ -75,11 +75,11 @@ param storageExportEnabled bool = true
 @description('A unique string to add as a suffix to all resources. Default: substring(uniqueString(resourceGroup().id), 0, 5)')
 param uniqueSuffix string = substring(uniqueString(resourceGroup().id), 0, 5)
 
-@description('Virtual network name. Default: vnet-spotifyexp-$<uniqueSuffix>')
-param virtualNetworkName string = 'vnet-spotifyexp-${uniqueSuffix}'
-
 @description('Virtual network address prefix.')
 param virtualNetworkAddressPrefix string = '10.0.0.0/24'
+
+@description('Virtual network name. Default: vnet-spotifyexp-$<uniqueSuffix>')
+param virtualNetworkName string = 'vnet-spotifyexp-${uniqueSuffix}'
 
 var cosmosContainerNames = [
   'Following'
@@ -103,15 +103,15 @@ module compute 'modules/compute.bicep' = {
   name: 'Compute'
   params: {
     appInsightsConnectionString: monitoring.outputs.appInsightsConnectionString
+    appServicePlanName: appServicePlanName
     cosmosAccountName: cosmosEnabled ? cosmos!.outputs.cosmosAccountName : ''
     cosmosDatabaseName: cosmosEnabled ? cosmosDatabaseName : ''
     cosmosEnabled: cosmosEnabled
     deploymentStorageContainerUrl: storage.outputs.deploymentStorageContainerUrl
     functionAppName: functionAppName
-    managedIdentityName: functionAppManagedIdentityName
     keyVaultUri: keyVault.outputs.keyVaultUri
     location: location
-    appServicePlanName: appServicePlanName
+    managedIdentityName: functionAppManagedIdentityName
     storageAccountName: storage.outputs.storageAccountName
     storageExportEnabled: storageExportEnabled
     subnetId: network.outputs.subnetId
@@ -132,12 +132,13 @@ module cosmos 'modules/cosmos.bicep' = if (cosmosEnabled) {
   name: 'Cosmos'
   params: {
     containerNames: cosmosContainerNames
-    databaseName: cosmosDatabaseName
     cosmosAccountName: cosmosAccountName
     cosmosFreeTierEnabled: cosmosFreeTierEnabled
+    databaseName: cosmosDatabaseName
     location: location
     logAnalyticsWorkspaceId: monitoring.outputs.logAnalyticsWorkspaceId
     logsEnabled: logsEnabled
+    subnetId: network.outputs.subnetId
   }
 }
 

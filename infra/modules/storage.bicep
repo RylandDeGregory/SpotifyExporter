@@ -7,14 +7,14 @@ param logAnalyticsWorkspaceId string
 @description('Switch to enable/disable DiagnosticSettings for the resources.')
 param logsEnabled bool
 
-@description('Resource ID of the Function App integration subnet allowed through the storage firewall.')
-param subnetId string
-
 @description('Storage Account name.')
 param storageAccountName string
 
 @description('Switch to enable/disable provisioning of the container for CSV exports.')
 param storageExportEnabled bool
+
+@description('Resource ID of the Function App integration subnet allowed through the storage firewall.')
+param subnetId string
 
 var deploymentStorageContainerName = 'app-package'
 var exportStorageContainerName = 'spotify'
@@ -23,15 +23,10 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2026-04-01' = {
   name: storageAccountName
   location: location
   kind: 'StorageV2'
-  sku: {
-    name: 'Standard_LRS'
-  }
   properties: {
-    publicNetworkAccess: 'Enabled'
     allowBlobPublicAccess: false
     allowSharedKeyAccess: false
     minimumTlsVersion: 'TLS1_2'
-    supportsHttpsTrafficOnly: true
     networkAcls: {
       bypass: 'None'
       defaultAction: 'Deny'
@@ -42,6 +37,11 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2026-04-01' = {
         }
       ]
     }
+    publicNetworkAccess: 'Enabled'
+    supportsHttpsTrafficOnly: true
+  }
+  sku: {
+    name: 'Standard_LRS'
   }
 
   resource blobService 'blobServices' = {

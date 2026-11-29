@@ -58,12 +58,12 @@ resource appServicePlan 'Microsoft.Web/serverfarms@2024-04-01' = {
   name: appServicePlanName
   location: location
   kind: 'functionapp'
+  properties: {
+    reserved: true
+  }
   sku: {
     name: 'FC1'
     tier: 'FlexConsumption'
-  }
-  properties: {
-    reserved: true
   }
 }
 
@@ -75,42 +75,42 @@ resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-
 resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
   name: functionAppName
   location: location
-  kind: 'functionapp,linux'
   identity: {
     type: 'UserAssigned'
     userAssignedIdentities: {
       '${managedIdentity.id}': {}
     }
   }
+  kind: 'functionapp,linux'
   properties: {
-    serverFarmId: appServicePlan.id
-    httpsOnly: true
-    keyVaultReferenceIdentity: managedIdentity.id
-    virtualNetworkSubnetId: subnetId
-    siteConfig: {
-      minTlsVersion: '1.2'
-      vnetRouteAllEnabled: true
-    }
     functionAppConfig: {
       deployment: {
         storage: {
-          type: 'blobContainer'
-          value: deploymentStorageContainerUrl
           authentication: {
             type: 'UserAssignedIdentity'
             userAssignedIdentityResourceId: managedIdentity.id
           }
+          type: 'blobContainer'
+          value: deploymentStorageContainerUrl
         }
-      }
-      scaleAndConcurrency: {
-        maximumInstanceCount: maximumInstanceCount
-        instanceMemoryMB: instanceMemoryMB
       }
       runtime: {
         name: 'go'
         version: '1.0'
       }
+      scaleAndConcurrency: {
+        instanceMemoryMB: instanceMemoryMB
+        maximumInstanceCount: maximumInstanceCount
+      }
     }
+    httpsOnly: true
+    keyVaultReferenceIdentity: managedIdentity.id
+    serverFarmId: appServicePlan.id
+    siteConfig: {
+      minTlsVersion: '1.2'
+      vnetRouteAllEnabled: true
+    }
+    virtualNetworkSubnetId: subnetId
   }
 
   resource appSettings 'config' = {

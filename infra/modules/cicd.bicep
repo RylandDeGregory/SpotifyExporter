@@ -33,9 +33,9 @@ resource infrastructureDeploymentRole 'Microsoft.Authorization/roleAssignments@2
   name: guid(deploymentIdentity.id, resourceGroup().id, ownerRoleId)
   scope: resourceGroup()
   properties: {
-    roleDefinitionId: ownerRoleId
     principalId: deploymentIdentity.properties.principalId
     principalType: 'ServicePrincipal'
+    roleDefinitionId: ownerRoleId
   }
 }
 

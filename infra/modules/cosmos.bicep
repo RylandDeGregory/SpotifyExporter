@@ -19,22 +19,31 @@ param logAnalyticsWorkspaceId string
 @description('Switch to enable/disable DiagnosticSettings for the resources.')
 param logsEnabled bool
 
+@description('Resource ID of the Function App integration subnet allowed through the Cosmos DB firewall.')
+param subnetId string
+
 resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2026-03-15' = {
   name: toLower(cosmosAccountName)
   location: location
   properties: {
-    enableFreeTier: cosmosFreeTierEnabled
-    databaseAccountOfferType: 'Standard'
     consistencyPolicy: {
       defaultConsistencyLevel: 'Session'
     }
+    databaseAccountOfferType: 'Standard'
+    disableLocalAuth: true
+    enableFreeTier: cosmosFreeTierEnabled
     locations: [
       {
         locationName: location
       }
     ]
-    disableLocalAuth: true
-    isVirtualNetworkFilterEnabled: false
+    networkAclBypass: 'None'
+    publicNetworkAccess: 'Enabled'
+    virtualNetworkRules: [
+      {
+        id: subnetId
+      }
+    ]
   }
 
   resource cosmosDatabase 'sqlDatabases' = {
@@ -51,24 +60,24 @@ resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2026-03-15' = {
         properties: {
           resource: {
             id: containerName
-            partitionKey: {
-              paths: [
-                '/id'
-              ]
-              kind: 'Hash'
-            }
             indexingPolicy: {
-              indexingMode: 'consistent'
               automatic: true
+              excludedPaths: [
+                {
+                  path: '/_etag/?'
+                }
+              ]
               includedPaths: [
                 {
                   path: '/*'
                 }
               ]
-              excludedPaths: [
-                {
-                  path: '/_etag/?'
-                }
+              indexingMode: 'consistent'
+            }
+            partitionKey: {
+              kind: 'Hash'
+              paths: [
+                '/id'
               ]
             }
           }

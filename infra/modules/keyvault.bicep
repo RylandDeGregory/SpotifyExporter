@@ -32,18 +32,11 @@ resource keyVault 'Microsoft.KeyVault/vaults@2026-02-01' = {
   name: keyVaultName
   location: location
   properties: {
-    sku: {
-      family: 'A'
-      name: 'standard'
-    }
     enableRbacAuthorization: true
     enableSoftDelete: true
     enabledForDeployment: false
     enabledForDiskEncryption: false
     enabledForTemplateDeployment: false
-    publicNetworkAccess: 'Enabled'
-    softDeleteRetentionInDays: 30
-    tenantId: tenant().tenantId
     networkAcls: {
       bypass: 'None'
       defaultAction: 'Deny'
@@ -54,6 +47,13 @@ resource keyVault 'Microsoft.KeyVault/vaults@2026-02-01' = {
         }
       ]
     }
+    publicNetworkAccess: 'Enabled'
+    sku: {
+      family: 'A'
+      name: 'standard'
+    }
+    softDeleteRetentionInDays: 30
+    tenantId: tenant().tenantId
   }
 
   resource kvSecretClientId 'secrets' = if (keyVaultSecretsEnabled) {
