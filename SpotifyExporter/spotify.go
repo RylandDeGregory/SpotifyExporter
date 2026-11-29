@@ -144,6 +144,10 @@ func invokeSpotifyAPIRequest[T any](ctx context.Context, accessToken string, met
 	// Set the query parameters.
 	queryParams := requestURL.Query()
 	for key, values := range query {
+		// Absolute "next" page URLs already carry the original query parameters.
+		if queryParams.Has(key) {
+			continue
+		}
 		for _, value := range values {
 			queryParams.Add(key, value)
 		}
@@ -200,8 +204,9 @@ func invokeSpotifyAPIRequest[T any](ctx context.Context, accessToken string, met
 	// Decode the response body.
 	apiResponse := &spotifyAPIPaginatedResponse[T]{}
 
-	if endpoint == "me/following" {
+	if strings.HasSuffix(requestURL.Path, "/me/following") {
 		// The "me/following" endpoint wraps the standard response in an "artists" field.
+		// Match on the resolved path because paginated requests use an absolute "next" URL.
 		var wrappedResponse struct {
 			Artists spotifyAPIPaginatedResponse[T] `json:"artists"`
 		}
