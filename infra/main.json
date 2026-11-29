@@ -6,7 +6,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "13502018417293079074"
+      "templateHash": "8112613846216551223"
     }
   },
   "parameters": {
@@ -1336,7 +1336,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.49.2.45890",
-              "templateHash": "2214654739996979315"
+              "templateHash": "3076008063671184734"
             }
           },
           "parameters": {
@@ -1362,26 +1362,11 @@
           },
           "variables": {
             "roles": [
-              {
-                "name": "Key Vault Secrets User",
-                "roleId": "4633458b-17de-408a-b874-0445c86b69e6"
-              },
-              {
-                "name": "Monitoring Metrics Publisher",
-                "roleId": "3913510d-42f4-4e42-8a64-420c390055eb"
-              },
-              {
-                "name": "Storage Blob Data Contributor",
-                "roleId": "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
-              },
-              {
-                "name": "Storage Queue Data Contributor",
-                "roleId": "974c5e8b-45b9-4653-ba55-5f855dd0fb88"
-              },
-              {
-                "name": "Storage Table Data Contributor",
-                "roleId": "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3"
-              }
+              "Key Vault Secrets User",
+              "Monitoring Metrics Publisher",
+              "Storage Blob Data Contributor",
+              "Storage Queue Data Contributor",
+              "Storage Table Data Contributor"
             ]
           },
           "resources": [
@@ -1392,11 +1377,11 @@
               },
               "type": "Microsoft.Authorization/roleAssignments",
               "apiVersion": "2022-04-01",
-              "name": "[guid(parameters('functionAppPrincipalId'), resourceGroup().id, variables('roles')[copyIndex()].roleId)]",
+              "name": "[guid(parameters('functionAppPrincipalId'), resourceGroup().id, roleDefinitions(variables('roles')[copyIndex()]).roleDefinitionId)]",
               "properties": {
                 "principalId": "[parameters('functionAppPrincipalId')]",
                 "principalType": "ServicePrincipal",
-                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roles')[copyIndex()].roleId)]"
+                "roleDefinitionId": "[roleDefinitions(variables('roles')[copyIndex()]).id]"
               }
             },
             {
