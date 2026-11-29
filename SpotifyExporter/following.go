@@ -149,8 +149,13 @@ func exportFollowedArtistsToCosmos(ctx context.Context, artists []spotifyFollowi
 		return fmt.Errorf("generating Cosmos documents from followed artists: %w", err)
 	}
 
+	containerClient, err := newCosmosContainerClient(azureExportFollowingName)
+	if err != nil {
+		return fmt.Errorf("creating Cosmos container client: %w", err)
+	}
+
 	for _, document := range documents {
-		if err := uploadCosmosDocument(ctx, azureExportFollowingName, document.ID, document.Body); err != nil {
+		if err := uploadCosmosDocument(ctx, containerClient, document.ID, document.Body); err != nil {
 			return fmt.Errorf("uploading followed artist to Cosmos: %w", err)
 		}
 	}

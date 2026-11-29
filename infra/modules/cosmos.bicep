@@ -39,6 +39,7 @@ resource cosmosAccount 'Microsoft.DocumentDB/databaseAccounts@2026-03-15' = {
     databaseAccountOfferType: 'Standard'
     disableLocalAuth: true
     enableFreeTier: cosmosFreeTierEnabled
+    isVirtualNetworkFilterEnabled: true
     locations: [
       {
         locationName: location

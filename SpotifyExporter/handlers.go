@@ -491,7 +491,7 @@ func spotifyUpdateRecentlyPlayedHourly(ctx context.Context, timer bindings.Timer
 		return err
 	}
 
-	recentlyPlayed, err := fetchRecentlyPlayed(ctx, accessToken, true)
+	recentlyPlayed, err := fetchRecentlyPlayed(ctx, accessToken, false)
 	if err != nil {
 		slog.ErrorContext(ctx, "fetching recently played tracks", "error", err)
 		return err

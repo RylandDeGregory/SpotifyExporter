@@ -25,7 +25,7 @@ func getSpotifyUserProfile(ctx context.Context, accessToken string) (spotifyUser
 	request, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodGet,
-		spotifyAPIBaseURL+"/me",
+		spotifyAPIBaseURL+"me",
 		nil,
 	)
 	if err != nil {

@@ -60,7 +60,7 @@ func (t spotifyLibraryTrack) toExportFormat() azureExportLibraryTrack {
 	return azureExportLibraryTrack{
 		AddedAt:   t.AddedAt,
 		Name:      t.Track.Name,
-		TrackURL:  t.Track.URI,
+		TrackURL:  t.Track.ExternalURLs.Spotify,
 		Artist:    strings.Join(artistNames, ", "),
 		ArtistURL: strings.Join(artistURLs, ", "),
 		Album:     t.Track.Album.Name,
@@ -127,14 +127,16 @@ func generateLibraryCSV(ctx context.Context, tracks []spotifyLibraryTrack) (stri
 }
 
 // generateLibraryCosmosDocuments converts tracks to [cosmosDocument] values.
-// It returns an error if a track cannot be converted.
+// It skips tracks without a Spotify ID and returns an error if a track cannot be converted.
 func generateLibraryCosmosDocuments(ctx context.Context, tracks []spotifyLibraryTrack) ([]cosmosDocument, error) {
 	slog.DebugContext(ctx, "Generating Cosmos documents from Spotify track data.")
 
 	documents := make([]cosmosDocument, 0, len(tracks))
 	for _, track := range tracks {
+		// Local files and unavailable tracks have no Spotify ID, so they cannot be stored.
 		if track.Track.ID == "" {
-			return nil, fmt.Errorf("cannot generate Cosmos document for Spotify library track without an ID")
+			slog.WarnContext(ctx, "Skipping library track without a Spotify ID for Cosmos export", "track", track.Track.Name, "uri", track.Track.URI)
+			continue
 		}
 
 		body, err := json.Marshal(track.toExportFormat())
@@ -173,8 +175,13 @@ func exportLibraryToCosmos(ctx context.Context, tracks []spotifyLibraryTrack) er
 		return fmt.Errorf("generating Cosmos documents from library: %w", err)
 	}
 
+	containerClient, err := newCosmosContainerClient(azureExportLibraryName)
+	if err != nil {
+		return fmt.Errorf("creating Cosmos container client: %w", err)
+	}
+
 	for _, document := range documents {
-		if err := uploadCosmosDocument(ctx, azureExportLibraryName, document.ID, document.Body); err != nil {
+		if err := uploadCosmosDocument(ctx, containerClient, document.ID, document.Body); err != nil {
 			return fmt.Errorf("uploading library track to Cosmos: %w", err)
 		}
 	}

@@ -116,13 +116,10 @@ func uploadBlobBuffer(ctx context.Context, containerName, blobName string, data 
 	return nil
 }
 
-// uploadCosmosDocument uploads a document to an Azure Cosmos DB container.
-func uploadCosmosDocument(ctx context.Context, containerName, id string, document []byte) error {
-	containerClient, err := newCosmosContainerClient(containerName)
-	if err != nil {
-		return fmt.Errorf("creating Cosmos container client: %w", err)
-	}
-	_, err = containerClient.UpsertItem(ctx, azCosmos.NewPartitionKeyString(id), document, nil)
+// uploadCosmosDocument upserts a document using containerClient, which callers
+// should create once and reuse for every document in an export.
+func uploadCosmosDocument(ctx context.Context, containerClient *azCosmos.ContainerClient, id string, document []byte) error {
+	_, err := containerClient.UpsertItem(ctx, azCosmos.NewPartitionKeyString(id), document, nil)
 	if err != nil {
 		return fmt.Errorf("uploading document %q to Cosmos: %w", id, err)
 	}

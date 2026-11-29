@@ -149,14 +149,16 @@ func generateRecentlyPlayedCSV(ctx context.Context, tracks []spotifyRecentlyPlay
 }
 
 // generateRecentlyPlayedCosmosDocuments generates Cosmos DB documents from recently played tracks.
-// It returns an error if a track cannot be converted.
+// It skips tracks without a Spotify ID and returns an error if a track cannot be converted.
 func generateRecentlyPlayedCosmosDocuments(ctx context.Context, tracks []spotifyRecentlyPlayed) ([]cosmosDocument, error) {
 	slog.DebugContext(ctx, "Generating Cosmos DB documents for recently played tracks")
 
 	documents := make([]cosmosDocument, 0, len(tracks))
 	for _, track := range tracks {
+		// Local files and unavailable tracks have no Spotify ID, so they cannot be stored.
 		if track.Track.ID == "" {
-			return nil, fmt.Errorf("cannot generate Cosmos DB document for recently played track without an ID")
+			slog.WarnContext(ctx, "Skipping recently played track without a Spotify ID for Cosmos export", "track", track.Track.Name)
+			continue
 		}
 
 		export := track.toExportFormat()
@@ -196,8 +198,13 @@ func exportRecentlyPlayedToCosmos(ctx context.Context, tracks []spotifyRecentlyP
 		return fmt.Errorf("generating Cosmos DB documents from recently played tracks: %w", err)
 	}
 
+	containerClient, err := newCosmosContainerClient(azureExportRecentlyPlayedName)
+	if err != nil {
+		return fmt.Errorf("creating Cosmos container client: %w", err)
+	}
+
 	for _, document := range documents {
-		if err := uploadCosmosDocument(ctx, azureExportRecentlyPlayedName, document.ID, document.Body); err != nil {
+		if err := uploadCosmosDocument(ctx, containerClient, document.ID, document.Body); err != nil {
 			return fmt.Errorf("uploading recently played track to Cosmos DB: %w", err)
 		}
 	}

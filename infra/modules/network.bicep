@@ -40,6 +40,9 @@ resource subnet 'Microsoft.Network/virtualNetworks/subnets@2024-05-01' = {
     ]
     serviceEndpoints: [
       {
+        service: 'Microsoft.AzureCosmosDB'
+      }
+      {
         service: 'Microsoft.KeyVault'
       }
       {

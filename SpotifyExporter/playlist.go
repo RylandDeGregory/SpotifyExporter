@@ -258,8 +258,13 @@ func exportPlaylistItemsToCosmos(ctx context.Context, tracks []spotifyPlaylistTr
 		return fmt.Errorf("generating Cosmos documents from playlist tracks: %w", err)
 	}
 
+	containerClient, err := newCosmosContainerClient(azureExportPlaylistName)
+	if err != nil {
+		return fmt.Errorf("creating Cosmos container client: %w", err)
+	}
+
 	for _, document := range documents {
-		if err := uploadCosmosDocument(ctx, azureExportPlaylistName, document.ID, document.Body); err != nil {
+		if err := uploadCosmosDocument(ctx, containerClient, document.ID, document.Body); err != nil {
 			return fmt.Errorf("uploading playlist track to Cosmos: %w", err)
 		}
 	}
