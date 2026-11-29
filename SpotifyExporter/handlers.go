@@ -6,9 +6,17 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 
 	"github.com/azure/azure-functions-golang-worker/sdk/bindings"
 )
+
+// getEnvBoolValue converts a string environment variable to a boolean value.
+// Bicep renders booleans in app settings as "True", so the comparison is case-insensitive.
+func getEnvBoolValue(name string) bool {
+	enabled, err := strconv.ParseBool(os.Getenv(name))
+	return err == nil && enabled
+}
 
 // greetUserHandler greets the user with their Spotify profile information.
 func greetUserHandler(w http.ResponseWriter, r *http.Request) {
@@ -305,8 +313,8 @@ func spotifyUpdateWeekly(ctx context.Context, timer bindings.TimerInfo) error {
 		"timer_ran_at", timer.ScheduleStatus.Next,
 	)
 
-	blobExportEnabled := os.Getenv("STORAGE_ENABLED") == "true"
-	cosmosExportEnabled := os.Getenv("COSMOS_ENABLED") == "true"
+	blobExportEnabled := getEnvBoolValue("STORAGE_ENABLED")
+	cosmosExportEnabled := getEnvBoolValue("COSMOS_ENABLED")
 
 	accessToken, err := getSpotifyAccessToken(ctx)
 	if err != nil {
@@ -397,8 +405,8 @@ func spotifyUpdateRecentlyPlayedHourly(ctx context.Context, timer bindings.Timer
 		"timer_ran_at", timer.ScheduleStatus.Next,
 	)
 
-	blobExportEnabled := os.Getenv("STORAGE_ENABLED") == "true"
-	cosmosExportEnabled := os.Getenv("COSMOS_ENABLED") == "true"
+	blobExportEnabled := getEnvBoolValue("STORAGE_ENABLED")
+	cosmosExportEnabled := getEnvBoolValue("COSMOS_ENABLED")
 
 	accessToken, err := getSpotifyAccessToken(ctx)
 	if err != nil {
