@@ -219,12 +219,13 @@ func generatePlaylistItemsCosmosDocuments(ctx context.Context, tracks []spotifyP
 			return nil, fmt.Errorf("cannot generate Cosmos document for Spotify playlist track without an ID")
 		}
 
-		body, err := json.Marshal(track.toExportFormat())
+		export := track.toExportFormat()
+		body, err := json.Marshal(export)
 		if err != nil {
 			return nil, fmt.Errorf("marshalling Spotify playlist track %q to JSON: %w", track.Track.ID, err)
 		}
 
-		documents = append(documents, cosmosDocument{ID: track.Track.ID, Body: body})
+		documents = append(documents, cosmosDocument{ID: export.ID, Body: body})
 	}
 
 	return documents, nil

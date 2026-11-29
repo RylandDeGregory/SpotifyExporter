@@ -159,12 +159,13 @@ func generateRecentlyPlayedCosmosDocuments(ctx context.Context, tracks []spotify
 			return nil, fmt.Errorf("cannot generate Cosmos DB document for recently played track without an ID")
 		}
 
-		body, err := json.Marshal(track.toExportFormat())
+		export := track.toExportFormat()
+		body, err := json.Marshal(export)
 		if err != nil {
 			return nil, fmt.Errorf("marshaling Spotify recently played track %q to JSON: %w", track.Track.ID, err)
 		}
 
-		documents = append(documents, cosmosDocument{ID: track.Track.ID, Body: body})
+		documents = append(documents, cosmosDocument{ID: export.ID, Body: body})
 	}
 
 	return documents, nil
