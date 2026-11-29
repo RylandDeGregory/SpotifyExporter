@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	azIdentity "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	azCosmos "github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos"
 	azBlob "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
@@ -48,6 +50,21 @@ func newAzureBlobServiceClient() (*azBlob.Client, error) {
 	return azBlob.NewClient(os.Getenv("AZURE_STORAGE_ACCOUNT_URL"), cred, nil)
 }
 
+// cosmosClientOptions returns client options with a retry budget sized for 429 throttling.
+//
+// The Cosmos SDK does not retry 429 responses itself; they fall to the generic
+// azcore retry policy, which defaults to 3 retries starting at 800ms. Bulk
+// exports exceed provisioned RU/s, so retry with exponential backoff for longer.
+func cosmosClientOptions() *azCosmos.ClientOptions {
+	return &azCosmos.ClientOptions{
+		Retry: policy.RetryOptions{
+			MaxRetries:    10,
+			MaxRetryDelay: 30 * time.Second,
+			RetryDelay:    time.Second,
+		},
+	}
+}
+
 // newCosmosContainerClient creates an [azCosmos.ContainerClient].
 //
 // It uses an account key when one is configured and otherwise uses the default
@@ -64,7 +81,7 @@ func newCosmosContainerClient(containerName string) (*azCosmos.ContainerClient, 
 			return nil, fmt.Errorf("creating Cosmos key credential: %w", err)
 		}
 
-		client, err = azCosmos.NewClientWithKey(endpoint, keyCredential, nil)
+		client, err = azCosmos.NewClientWithKey(endpoint, keyCredential, cosmosClientOptions())
 		if err != nil {
 			return nil, fmt.Errorf("creating Cosmos key client: %w", err)
 		}
@@ -75,7 +92,7 @@ func newCosmosContainerClient(containerName string) (*azCosmos.ContainerClient, 
 		}
 
 		// Authenticate with Microsoft Entra ID.
-		client, err = azCosmos.NewClient(endpoint, cred, nil)
+		client, err = azCosmos.NewClient(endpoint, cred, cosmosClientOptions())
 		if err != nil {
 			return nil, fmt.Errorf("creating Cosmos client: %w", err)
 		}
