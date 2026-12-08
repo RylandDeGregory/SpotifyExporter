@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 
@@ -11,6 +12,15 @@ import (
 	azCosmos "github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos"
 	azBlob "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 )
+
+type azureServiceContext struct {
+	blobClient   *azBlob.Client
+	cosmosClient *azCosmos.Client
+}
+
+type spotifyExportItem interface {
+	spotifyLibraryTrack | spotifyFollowingArtist | spotifyPlaylistTrack | spotifyRecentlyPlayed
+}
 
 // cosmosDocument contains a JSON document and its ID.
 //
@@ -35,18 +45,18 @@ func newAzureCredential() (*azIdentity.DefaultAzureCredential, error) {
 //
 // It uses a connection string when one is configured and otherwise uses the
 // default Azure credential.
-func newAzureBlobServiceClient() (*azBlob.Client, error) {
+func newAzureBlobServiceClient(getCred func() (*azIdentity.DefaultAzureCredential, error)) (*azBlob.Client, error) {
 	// Prefer a connection string for use with the Azurite emulator.
 	if connectionString := os.Getenv("AZURE_STORAGE_CONNECTION_STRING"); connectionString != "" {
 		return azBlob.NewClientFromConnectionString(connectionString, nil)
 	}
 
-	cred, err := newAzureCredential()
+	// Authenticate with Microsoft Entra ID.
+	cred, err := getCred()
 	if err != nil {
 		return nil, err
 	}
 
-	// Authenticate with Microsoft Entra ID.
 	return azBlob.NewClient(os.Getenv("AZURE_STORAGE_ACCOUNT_URL"), cred, nil)
 }
 
@@ -65,14 +75,12 @@ func cosmosClientOptions() *azCosmos.ClientOptions {
 	}
 }
 
-// newCosmosContainerClient creates an [azCosmos.ContainerClient].
+// newCosmosClient creates an [azCosmos.Client].
 //
-// It uses an account key when one is configured and otherwise uses the default
-// Azure credential.
-func newCosmosContainerClient(containerName string) (*azCosmos.ContainerClient, error) {
+// It uses an account key when one is configured and otherwise uses the
+// default Azure credential.
+func newCosmosClient(getCred func() (*azIdentity.DefaultAzureCredential, error)) (*azCosmos.Client, error) {
 	endpoint := os.Getenv("AZURE_COSMOS_ACCOUNT_URL")
-	databaseName := os.Getenv("AZURE_COSMOS_DATABASE_NAME")
-	var client *azCosmos.Client
 
 	// Prefer an account key for use with the Cosmos emulator.
 	if key := os.Getenv("AZURE_COSMOS_KEY"); key != "" {
@@ -81,48 +89,90 @@ func newCosmosContainerClient(containerName string) (*azCosmos.ContainerClient, 
 			return nil, fmt.Errorf("creating Cosmos key credential: %w", err)
 		}
 
-		client, err = azCosmos.NewClientWithKey(endpoint, keyCredential, cosmosClientOptions())
-		if err != nil {
-			return nil, fmt.Errorf("creating Cosmos key client: %w", err)
-		}
+		return azCosmos.NewClientWithKey(endpoint, keyCredential, cosmosClientOptions())
 	} else {
-		cred, err := newAzureCredential()
+		// Authenticate with Microsoft Entra ID.
+		cred, err := getCred()
 		if err != nil {
 			return nil, err
 		}
 
-		// Authenticate with Microsoft Entra ID.
-		client, err = azCosmos.NewClient(endpoint, cred, cosmosClientOptions())
-		if err != nil {
-			return nil, fmt.Errorf("creating Cosmos client: %w", err)
-		}
+		return azCosmos.NewClient(endpoint, cred, cosmosClientOptions())
 	}
+}
 
-	return client.NewContainer(databaseName, containerName)
+// newCosmosContainerClient creates an [azCosmos.ContainerClient] from cosmosClient.
+func newCosmosContainerClient(cosmosClient *azCosmos.Client, containerName string) (*azCosmos.ContainerClient, error) {
+	databaseName := os.Getenv("AZURE_COSMOS_DATABASE_NAME")
+
+	return cosmosClient.NewContainer(databaseName, containerName)
 }
 
 // uploadBlobBuffer uploads data to an Azure Blob Storage container.
-func uploadBlobBuffer(ctx context.Context, containerName, blobName string, data []byte) error {
-	blobClient, err := newAzureBlobServiceClient()
+func (a *azureServiceContext) uploadBlobBuffer(ctx context.Context, containerName, blobName string, data []byte) error {
+	_, err := a.blobClient.UploadBuffer(ctx, containerName, blobName, data, nil)
 	if err != nil {
-		return fmt.Errorf("creating Azure Blob service client: %w", err)
-	}
-
-	_, err = blobClient.UploadBuffer(ctx, containerName, blobName, data, nil)
-	if err != nil {
-		return fmt.Errorf("uploading blob %q to Azure Storage: %w", blobName, err)
+		return fmt.Errorf("uploading blob %q to Azure Storage container %q: %w", blobName, containerName, err)
 	}
 
 	return nil
 }
 
-// uploadCosmosDocument upserts a document using containerClient, which callers
-// should create once and reuse for every document in an export.
-func uploadCosmosDocument(ctx context.Context, containerClient *azCosmos.ContainerClient, id string, document []byte) error {
-	_, err := containerClient.UpsertItem(ctx, azCosmos.NewPartitionKeyString(id), document, nil)
+// uploadCosmosDocuments upserts a slice of documents to an Azure Cosmos DB container.
+func (a *azureServiceContext) uploadCosmosDocuments(ctx context.Context, containerName string, documents []cosmosDocument) error {
+	containerClient, err := newCosmosContainerClient(a.cosmosClient, containerName)
 	if err != nil {
-		return fmt.Errorf("uploading document %q to Cosmos: %w", id, err)
+		return fmt.Errorf("creating Cosmos container client: %w", err)
 	}
 
+	for _, document := range documents {
+		if _, err := containerClient.UpsertItem(ctx, azCosmos.NewPartitionKeyString(document.ID), document.Body, nil); err != nil {
+			return fmt.Errorf("uploading document %q to Cosmos container %q: %w", document.ID, containerClient.ID(), err)
+		}
+	}
+
+	return nil
+}
+
+// exportToBlob generates CSV data from items and uploads it to Azure Blob Storage.
+func exportToBlob[T spotifyExportItem](
+	ctx context.Context,
+	az *azureServiceContext,
+	exportName string,
+	items []T,
+	generateCSV func(context.Context, []T) (string, error),
+) error {
+	csvData, err := generateCSV(ctx, items)
+	if err != nil {
+		return fmt.Errorf("generating CSV for %s: %w", exportName, err)
+	}
+
+	blobName := getSpotifyBlobName(exportName)
+	if err := az.uploadBlobBuffer(ctx, spotifyBlobContainerName, blobName, []byte(csvData)); err != nil {
+		return fmt.Errorf("uploading %s CSV to Azure Blob Storage: %w", exportName, err)
+	}
+
+	slog.InfoContext(ctx, "Uploaded CSV to Azure Blob Storage", "export", exportName, "container", spotifyBlobContainerName, "blob", blobName)
+	return nil
+}
+
+// exportToCosmos generates Cosmos documents from items and upserts them to Azure Cosmos DB.
+func exportToCosmos[T spotifyExportItem](
+	ctx context.Context,
+	az *azureServiceContext,
+	exportName string,
+	items []T,
+	generateDocs func(context.Context, []T) ([]cosmosDocument, error),
+) error {
+	documents, err := generateDocs(ctx, items)
+	if err != nil {
+		return fmt.Errorf("generating Cosmos documents for %s: %w", exportName, err)
+	}
+
+	if err := az.uploadCosmosDocuments(ctx, exportName, documents); err != nil {
+		return fmt.Errorf("uploading %s documents to Cosmos: %w", exportName, err)
+	}
+
+	slog.InfoContext(ctx, "Uploaded documents to Cosmos", "container", exportName, "documents", len(documents))
 	return nil
 }

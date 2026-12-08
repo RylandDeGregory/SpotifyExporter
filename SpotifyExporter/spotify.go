@@ -44,6 +44,20 @@ const spotifyAPIBaseURL = "https://api.spotify.com/v1/"
 // spotifyBlobContainerName is the Azure Blob Storage container for Spotify exports.
 const spotifyBlobContainerName = "spotify"
 
+// spotifyHTTPTransport returns the custom HTTP transport for Spotify API requests.
+//
+// The increased MaxIdleConnsPerHost value helps improve performance for concurrent requests.
+func spotifyHTTPTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConnsPerHost = 20
+	return t
+}
+
+var spotifyHTTPClient = &http.Client{
+	Timeout:   30 * time.Second,
+	Transport: spotifyHTTPTransport(),
+}
+
 // getSpotifyAccessToken exchanges the configured refresh token for a short-lived
 // Spotify API access token.
 //
@@ -76,7 +90,7 @@ func getSpotifyAccessToken(ctx context.Context) (string, error) {
 	request.Header.Set("Authorization", "Basic "+applicationCredential)
 
 	// Execute the request.
-	response, err := http.DefaultClient.Do(request)
+	response, err := spotifyHTTPClient.Do(request)
 	if err != nil {
 		return "", fmt.Errorf("executing access token request: %w", err)
 	}
@@ -175,7 +189,7 @@ func invokeSpotifyAPIRequest[T any](ctx context.Context, accessToken string, met
 	}
 
 	// Execute the request.
-	response, err := http.DefaultClient.Do(request)
+	response, err := spotifyHTTPClient.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("executing Spotify API request: %w", err)
 	}

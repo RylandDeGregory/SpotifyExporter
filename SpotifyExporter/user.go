@@ -35,7 +35,7 @@ func getSpotifyUserProfile(ctx context.Context, accessToken string) (spotifyUser
 	request.Header.Set("Authorization", "Bearer "+accessToken)
 
 	// Execute the request.
-	response, err := http.DefaultClient.Do(request)
+	response, err := spotifyHTTPClient.Do(request)
 	if err != nil {
 		return spotifyUserProfile{}, fmt.Errorf("executing user profile request: %w", err)
 	}
