@@ -1,14 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -123,6 +126,62 @@ func getSpotifyAccessToken(ctx context.Context) (string, error) {
 	return tokenResponse.AccessToken, nil
 }
 
+// spotifyMaxRateLimitRetries is the number of times a request is retried after a 429 response.
+const spotifyMaxRateLimitRetries = 5
+
+// spotifyDefaultRetryDelay is used when a 429 response has no valid Retry-After header.
+const spotifyDefaultRetryDelay = time.Second
+
+// doSpotifyRequestWithRetry sends a request to the Spotify API and retries on
+// 429 Too Many Requests, waiting for the duration in the Retry-After header.
+//
+// The caller must close the body of the returned response.
+func doSpotifyRequestWithRetry(ctx context.Context, accessToken, method, requestURL string, bodyBytes []byte) (*http.Response, error) {
+	for attempt := 0; ; attempt++ {
+		// The body reader is consumed by each attempt, so build the request every time.
+		request, err := http.NewRequestWithContext(ctx, method, requestURL, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return nil, fmt.Errorf("creating Spotify API request: %w", err)
+		}
+		request.Header.Set("Authorization", "Bearer "+accessToken)
+		if bodyBytes != nil {
+			request.Header.Set("Content-Type", "application/json")
+		}
+
+		response, err := spotifyHTTPClient.Do(request)
+		if err != nil {
+			return nil, fmt.Errorf("executing Spotify API request: %w", err)
+		}
+		if response.StatusCode != http.StatusTooManyRequests {
+			return response, nil
+		}
+
+		retryDelay := spotifyDefaultRetryDelay
+		if seconds, err := strconv.Atoi(response.Header.Get("Retry-After")); err == nil && seconds >= 0 {
+			retryDelay = time.Duration(seconds) * time.Second
+		}
+
+		// Drain the body so the connection can be reused, then release it before waiting.
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		if err := response.Body.Close(); err != nil {
+			slog.ErrorContext(ctx, "closing Spotify API response body", "error", err)
+		}
+
+		if attempt >= spotifyMaxRateLimitRetries {
+			return nil, fmt.Errorf("Spotify API rate limit exceeded after %d retries", spotifyMaxRateLimitRetries)
+		}
+
+		slog.WarnContext(ctx, "Spotify API rate limited, retrying", "retry_after", retryDelay, "attempt", attempt+1)
+		timer := time.NewTimer(retryDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, fmt.Errorf("Spotify API rate limit exceeded and context canceled: %w", ctx.Err())
+		case <-timer.C:
+		}
+	}
+}
+
 // invokeSpotifyAPIRequest sends an HTTP request to the Spotify API.
 //
 // It handles body serialization, query parameters, authentication, and
@@ -131,15 +190,13 @@ func getSpotifyAccessToken(ctx context.Context) (string, error) {
 // non-success status code.
 func invokeSpotifyAPIRequest[T any](ctx context.Context, accessToken string, method string, endpoint string, body any, query url.Values, paginated bool) (*spotifyAPIPaginatedResponse[T], error) {
 	// Prepare the request body.
-	var requestBodyReader *strings.Reader
+	var bodyBytes []byte
 	if body != nil {
-		bodyBytes, err := json.Marshal(body)
+		var err error
+		bodyBytes, err = json.Marshal(body)
 		if err != nil {
 			return nil, fmt.Errorf("marshalling request body: %w", err)
 		}
-		requestBodyReader = strings.NewReader(string(bodyBytes))
-	} else {
-		requestBodyReader = strings.NewReader("")
 	}
 
 	// Resolve relative endpoint URLs against the Spotify API base URL.
@@ -171,27 +228,10 @@ func invokeSpotifyAPIRequest[T any](ctx context.Context, accessToken string, met
 
 	slog.InfoContext(ctx, "Invoking Spotify API request", "method", method, "url", requestURL.String())
 
-	// Create the request.
-	request, err := http.NewRequestWithContext(
-		ctx,
-		method,
-		requestURL.String(),
-		requestBodyReader,
-	)
+	// Execute the request, retrying when rate limited.
+	response, err := doSpotifyRequestWithRetry(ctx, accessToken, method, requestURL.String(), bodyBytes)
 	if err != nil {
-		return nil, fmt.Errorf("creating Spotify API request: %w", err)
-	}
-
-	// Set the request headers.
-	request.Header.Set("Authorization", "Bearer "+accessToken)
-	if body != nil {
-		request.Header.Set("Content-Type", "application/json")
-	}
-
-	// Execute the request.
-	response, err := spotifyHTTPClient.Do(request)
-	if err != nil {
-		return nil, fmt.Errorf("executing Spotify API request: %w", err)
+		return nil, err
 	}
 	defer func() {
 		err := response.Body.Close()
