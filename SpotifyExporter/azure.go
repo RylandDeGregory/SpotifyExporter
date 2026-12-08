@@ -11,6 +11,7 @@ import (
 	azIdentity "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	azCosmos "github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos"
 	azBlob "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
+	"golang.org/x/sync/errgroup"
 )
 
 type azureServiceContext struct {
@@ -119,19 +120,25 @@ func (a *azureServiceContext) uploadBlobBuffer(ctx context.Context, containerNam
 }
 
 // uploadCosmosDocuments upserts a slice of documents to an Azure Cosmos DB container.
-func (a *azureServiceContext) uploadCosmosDocuments(ctx context.Context, containerName string, documents []cosmosDocument) error {
+func (a *azureServiceContext) uploadCosmosDocuments(ctx context.Context, containerName string, documents []cosmosDocument, concurrency int) error {
 	containerClient, err := newCosmosContainerClient(a.cosmosClient, containerName)
 	if err != nil {
 		return fmt.Errorf("creating Cosmos container client: %w", err)
 	}
 
+	g, gCtx := errgroup.WithContext(ctx)
+	g.SetLimit(concurrency)
+
 	for _, document := range documents {
-		if _, err := containerClient.UpsertItem(ctx, azCosmos.NewPartitionKeyString(document.ID), document.Body, nil); err != nil {
-			return fmt.Errorf("uploading document %q to Cosmos container %q: %w", document.ID, containerClient.ID(), err)
-		}
+		g.Go(func() error {
+			if _, err := containerClient.UpsertItem(gCtx, azCosmos.NewPartitionKeyString(document.ID), document.Body, nil); err != nil {
+				return fmt.Errorf("uploading document %q to Cosmos container %q: %w", document.ID, containerClient.ID(), err)
+			}
+			return nil
+		})
 	}
 
-	return nil
+	return g.Wait()
 }
 
 // exportToBlob generates CSV data from items and uploads it to Azure Blob Storage.
@@ -169,7 +176,7 @@ func exportToCosmos[T spotifyExportItem](
 		return fmt.Errorf("generating Cosmos documents for %s: %w", exportName, err)
 	}
 
-	if err := az.uploadCosmosDocuments(ctx, exportName, documents); err != nil {
+	if err := az.uploadCosmosDocuments(ctx, exportName, documents, 10); err != nil {
 		return fmt.Errorf("uploading %s documents to Cosmos: %w", exportName, err)
 	}
 
