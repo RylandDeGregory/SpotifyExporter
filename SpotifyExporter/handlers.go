@@ -247,16 +247,12 @@ func getPlaylistHandler(w http.ResponseWriter, r *http.Request, az *azureService
 		return
 	}
 
-	tracks := []spotifyPlaylistTrack{}
-	for _, playlist := range playlists {
-		trackList, err := fetchPlaylistItems(ctx, accessToken, playlist, pagination)
-		if err != nil {
-			slog.ErrorContext(ctx, "getting Spotify playlist items", "error", err, "playlist_id", playlist.ID)
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error getting Spotify playlist items"))
-			return
-		}
-		tracks = append(tracks, trackList...)
+	tracks, err := fetchAllPlaylistItems(ctx, accessToken, playlists, pagination)
+	if err != nil {
+		slog.ErrorContext(ctx, "getting Spotify playlist items", "error", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte("Error getting Spotify playlist items"))
+		return
 	}
 
 	output := []byte{}
@@ -449,14 +445,10 @@ func spotifyUpdateWeekly(ctx context.Context, timer bindings.TimerInfo, az *azur
 		return err
 	}
 
-	playlistTracks := []spotifyPlaylistTrack{}
-	for _, playlist := range playlists {
-		trackList, err := fetchPlaylistItems(ctx, accessToken, playlist, true)
-		if err != nil {
-			slog.ErrorContext(ctx, "getting Spotify playlist items", "error", err, "playlist_id", playlist.ID)
-			return err
-		}
-		playlistTracks = append(playlistTracks, trackList...)
+	playlistTracks, err := fetchAllPlaylistItems(ctx, accessToken, playlists, true)
+	if err != nil {
+		slog.ErrorContext(ctx, "getting Spotify playlist items", "error", err)
+		return err
 	}
 
 	if blobExportEnabled {

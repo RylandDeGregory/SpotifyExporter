@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
+
+	"golang.org/x/sync/errgroup"
 )
 
 // azureExportPlaylistName is the Azure Storage blob path prefix and Cosmos container name for playlist exports.
@@ -164,6 +166,43 @@ func fetchPlaylistItems(ctx context.Context, accessToken string, playlist spotif
 			}{Spotify: playlist.ExternalURLs.Spotify},
 		}
 	}
+	return tracks, nil
+}
+
+// spotifyPlaylistFetchConcurrency caps concurrent playlist item requests to stay within Spotify rate limits.
+const spotifyPlaylistFetchConcurrency = 18
+
+// fetchAllPlaylistItems fetches the tracks of every playlist concurrently and
+// returns them in playlist order.
+// It returns the first error encountered and cancels the remaining requests.
+func fetchAllPlaylistItems(ctx context.Context, accessToken string, playlists []spotifyPlaylist, pagination bool) ([]spotifyPlaylistTrack, error) {
+	// Each goroutine writes only to its own index, so no mutex is needed.
+	results := make([][]spotifyPlaylistTrack, len(playlists))
+
+	g, gCtx := errgroup.WithContext(ctx)
+	g.SetLimit(spotifyPlaylistFetchConcurrency)
+
+	for i, playlist := range playlists {
+		g.Go(func() error {
+			trackList, err := fetchPlaylistItems(gCtx, accessToken, playlist, pagination)
+			if err != nil {
+				return fmt.Errorf("playlist %q: %w", playlist.ID, err)
+			}
+			results[i] = trackList
+			return nil
+		})
+	}
+
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+
+	// Flatten the results into a single slice of tracks, preserving playlist order.
+	tracks := []spotifyPlaylistTrack{}
+	for _, trackList := range results {
+		tracks = append(tracks, trackList...)
+	}
+
 	return tracks, nil
 }
 
