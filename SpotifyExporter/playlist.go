@@ -170,7 +170,7 @@ func fetchPlaylistItems(ctx context.Context, accessToken string, playlist spotif
 }
 
 // spotifyPlaylistFetchConcurrency caps concurrent playlist item requests to stay within Spotify rate limits.
-const spotifyPlaylistFetchConcurrency = 18
+const spotifyPlaylistFetchConcurrency = 15
 
 // fetchAllPlaylistItems fetches the tracks of every playlist concurrently and
 // returns them in playlist order.
