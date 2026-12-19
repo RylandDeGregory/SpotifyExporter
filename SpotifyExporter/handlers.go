@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/azure/azure-functions-golang-worker/sdk/bindings"
+	"golang.org/x/sync/errgroup"
 )
 
 // getEnvBoolValue converts a string environment variable to a boolean value.
@@ -382,13 +383,15 @@ func getRecentlyPlayedHandler(w http.ResponseWriter, r *http.Request, az *azureS
 // spotifyUpdateWeekly handles the weekly update for Spotify data.
 //
 // It fetches the user's library, followed artists, and playlists, then exports
-// the data to Azure Blob Storage or Azure Cosmos DB when configured.
+// the data to Azure Blob Storage and/or Azure Cosmos DB when configured.
 func spotifyUpdateWeekly(ctx context.Context, timer bindings.TimerInfo, az *azureServiceContext) error {
 	slog.InfoContext(
 		ctx,
 		"Processing Timer Trigger for spotifyUpdateWeekly",
 		"timer_ran_at", timer.ScheduleStatus.Next,
 	)
+
+	g, gCtx := errgroup.WithContext(ctx)
 
 	blobExportEnabled := getEnvBoolValue("STORAGE_ENABLED")
 	cosmosExportEnabled := getEnvBoolValue("COSMOS_ENABLED")
@@ -399,78 +402,93 @@ func spotifyUpdateWeekly(ctx context.Context, timer bindings.TimerInfo, az *azur
 		return err
 	}
 
-	library, err := fetchLibrary(ctx, accessToken, true)
-	if err != nil {
-		slog.ErrorContext(ctx, "fetching Spotify library", "error", err)
-		return err
-	}
-
-	if blobExportEnabled {
-		if err := exportToBlob(ctx, az, azureExportLibraryName, library, generateLibraryCSV); err != nil {
-			slog.ErrorContext(ctx, "exporting library to Blob", "error", err)
+	// Fetch Library
+	g.Go(func() error {
+		library, err := fetchLibrary(gCtx, accessToken, true)
+		if err != nil {
+			slog.ErrorContext(gCtx, "fetching Spotify library", "error", err)
 			return err
 		}
-	}
 
-	if cosmosExportEnabled {
-		if err := exportToCosmos(ctx, az, azureExportLibraryName, library, generateLibraryCosmosDocuments); err != nil {
-			slog.ErrorContext(ctx, "exporting library to Cosmos", "error", err)
+		exports, exportCtx := errgroup.WithContext(gCtx)
+
+		if blobExportEnabled {
+			exports.Go(func() error {
+				return exportToBlob(exportCtx, az, azureExportLibraryName, library, generateLibraryCSV)
+			})
+		}
+
+		if cosmosExportEnabled {
+			exports.Go(func() error {
+				return exportToCosmos(exportCtx, az, azureExportLibraryName, library, generateLibraryCosmosDocuments)
+			})
+		}
+
+		return exports.Wait()
+	})
+
+	// Fetch Followed Artists
+	g.Go(func() error {
+		followedArtists, err := fetchFollowedArtists(gCtx, accessToken, true)
+		if err != nil {
+			slog.ErrorContext(gCtx, "fetching followed artists", "error", err)
 			return err
 		}
-	}
 
-	followedArtists, err := fetchFollowedArtists(ctx, accessToken, true)
-	if err != nil {
-		slog.ErrorContext(ctx, "fetching followed artists", "error", err)
-		return err
-	}
+		exports, exportCtx := errgroup.WithContext(gCtx)
 
-	if blobExportEnabled {
-		if err := exportToBlob(ctx, az, azureExportFollowingName, followedArtists, generateFollowedArtistsCSV); err != nil {
-			slog.ErrorContext(ctx, "exporting followed artists to Blob", "error", err)
+		if blobExportEnabled {
+			exports.Go(func() error {
+				return exportToBlob(exportCtx, az, azureExportFollowingName, followedArtists, generateFollowedArtistsCSV)
+			})
+		}
+
+		if cosmosExportEnabled {
+			exports.Go(func() error {
+				return exportToCosmos(exportCtx, az, azureExportFollowingName, followedArtists, generateFollowedArtistsCosmosDocuments)
+			})
+		}
+
+		return exports.Wait()
+	})
+
+	// Fetch Playlists
+	g.Go(func() error {
+		playlists, err := fetchPlaylists(gCtx, accessToken, true)
+		if err != nil {
+			slog.ErrorContext(gCtx, "fetching playlists", "error", err)
 			return err
 		}
-	}
 
-	if cosmosExportEnabled {
-		if err := exportToCosmos(ctx, az, azureExportFollowingName, followedArtists, generateFollowedArtistsCosmosDocuments); err != nil {
-			slog.ErrorContext(ctx, "exporting followed artists to Cosmos", "error", err)
+		playlistTracks, err := fetchAllPlaylistItems(gCtx, accessToken, playlists, true)
+		if err != nil {
+			slog.ErrorContext(gCtx, "getting Spotify playlist items", "error", err)
 			return err
 		}
-	}
 
-	playlists, err := fetchPlaylists(ctx, accessToken, true)
-	if err != nil {
-		slog.ErrorContext(ctx, "fetching playlists", "error", err)
-		return err
-	}
+		exports, exportCtx := errgroup.WithContext(gCtx)
 
-	playlistTracks, err := fetchAllPlaylistItems(ctx, accessToken, playlists, true)
-	if err != nil {
-		slog.ErrorContext(ctx, "getting Spotify playlist items", "error", err)
-		return err
-	}
-
-	if blobExportEnabled {
-		if err := exportToBlob(ctx, az, azureExportPlaylistName, playlistTracks, generatePlaylistItemsCSV); err != nil {
-			slog.ErrorContext(ctx, "exporting playlists to Blob", "error", err)
-			return err
+		if blobExportEnabled {
+			exports.Go(func() error {
+				return exportToBlob(exportCtx, az, azureExportPlaylistName, playlistTracks, generatePlaylistItemsCSV)
+			})
 		}
-	}
 
-	if cosmosExportEnabled {
-		if err := exportToCosmos(ctx, az, azureExportPlaylistName, playlistTracks, generatePlaylistItemsCosmosDocuments); err != nil {
-			slog.ErrorContext(ctx, "exporting playlists to Cosmos", "error", err)
-			return err
+		if cosmosExportEnabled {
+			exports.Go(func() error {
+				return exportToCosmos(exportCtx, az, azureExportPlaylistName, playlistTracks, generatePlaylistItemsCosmosDocuments)
+			})
 		}
-	}
 
-	return nil
+		return exports.Wait()
+	})
+
+	return g.Wait()
 }
 
 // spotifyUpdateRecentlyPlayedHourly handles the hourly update of recently played tracks from Spotify.
 //
-// It exports the data to Azure Blob Storage or Azure Cosmos DB when configured.
+// It exports the data to Azure Blob Storage and/or Azure Cosmos DB when configured.
 func spotifyUpdateRecentlyPlayedHourly(ctx context.Context, timer bindings.TimerInfo, az *azureServiceContext) error {
 	slog.InfoContext(
 		ctx,
@@ -493,19 +511,19 @@ func spotifyUpdateRecentlyPlayedHourly(ctx context.Context, timer bindings.Timer
 		return err
 	}
 
+	exports, exportCtx := errgroup.WithContext(ctx)
+
 	if blobExportEnabled {
-		if err := exportToBlob(ctx, az, azureExportRecentlyPlayedName, recentlyPlayed, generateRecentlyPlayedCSV); err != nil {
-			slog.ErrorContext(ctx, "exporting recently played tracks to Blob", "error", err)
-			return err
-		}
+		exports.Go(func() error {
+			return exportToBlob(exportCtx, az, azureExportRecentlyPlayedName, recentlyPlayed, generateRecentlyPlayedCSV)
+		})
 	}
 
 	if cosmosExportEnabled {
-		if err := exportToCosmos(ctx, az, azureExportRecentlyPlayedName, recentlyPlayed, generateRecentlyPlayedCosmosDocuments); err != nil {
-			slog.ErrorContext(ctx, "exporting recently played tracks to Cosmos", "error", err)
-			return err
-		}
+		exports.Go(func() error {
+			return exportToCosmos(exportCtx, az, azureExportRecentlyPlayedName, recentlyPlayed, generateRecentlyPlayedCosmosDocuments)
+		})
 	}
 
-	return nil
+	return exports.Wait()
 }
