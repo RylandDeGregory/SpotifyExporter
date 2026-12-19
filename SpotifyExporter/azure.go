@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
@@ -17,6 +18,25 @@ import (
 type azureServiceContext struct {
 	blobClient   *azBlob.Client
 	cosmosClient *azCosmos.Client
+}
+
+// newAzureServiceContext creates shared Azure clients, skipping Cosmos when disabled.
+func newAzureServiceContext() (*azureServiceContext, error) {
+	getAzureCredential := sync.OnceValues(newAzureCredential)
+	blobClient, err := newAzureBlobServiceClient(getAzureCredential)
+	if err != nil {
+		return nil, fmt.Errorf("creating Azure Blob client: %w", err)
+	}
+
+	az := &azureServiceContext{blobClient: blobClient}
+	if getEnvBoolValue("COSMOS_ENABLED") {
+		az.cosmosClient, err = newCosmosClient(getAzureCredential)
+		if err != nil {
+			return nil, fmt.Errorf("creating Cosmos client: %w", err)
+		}
+	}
+
+	return az, nil
 }
 
 type spotifyExportItem interface {
@@ -82,6 +102,9 @@ func cosmosClientOptions() *azCosmos.ClientOptions {
 // default Azure credential.
 func newCosmosClient(getCred func() (*azIdentity.DefaultAzureCredential, error)) (*azCosmos.Client, error) {
 	endpoint := os.Getenv("AZURE_COSMOS_ACCOUNT_URL")
+	if endpoint == "" {
+		return nil, fmt.Errorf("AZURE_COSMOS_ACCOUNT_URL is required for Cosmos exports")
+	}
 
 	// Prefer an account key for use with the Cosmos emulator.
 	if key := os.Getenv("AZURE_COSMOS_KEY"); key != "" {
@@ -121,6 +144,10 @@ func (a *azureServiceContext) uploadBlobBuffer(ctx context.Context, containerNam
 
 // uploadCosmosDocuments upserts a slice of documents to an Azure Cosmos DB container.
 func (a *azureServiceContext) uploadCosmosDocuments(ctx context.Context, containerName string, documents []cosmosDocument, concurrency int) error {
+	if a.cosmosClient == nil {
+		return fmt.Errorf("Cosmos exports are disabled; set COSMOS_ENABLED=true to enable them")
+	}
+
 	containerClient, err := newCosmosContainerClient(a.cosmosClient, containerName)
 	if err != nil {
 		return fmt.Errorf("creating Cosmos container client: %w", err)

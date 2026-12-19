@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"net/http"
-	"sync"
 
 	"github.com/azure/azure-functions-golang-worker/sdk"
 	"github.com/azure/azure-functions-golang-worker/sdk/bindings"
@@ -29,21 +28,13 @@ func withAzureTimer(az *azureServiceContext, fn func(context.Context, bindings.T
 }
 
 func main() {
-	getAzureCredential := sync.OnceValues(newAzureCredential)
-	blobClient, err := newAzureBlobServiceClient(getAzureCredential)
+	azureCtx, err := newAzureServiceContext()
 	if err != nil {
 		panic(err)
 	}
 
-	cosmosClient, err := newCosmosClient(getAzureCredential)
-	if err != nil {
-		panic(err)
-	}
-	defer cosmosClient.Close()
-
-	azureCtx := &azureServiceContext{
-		blobClient:   blobClient,
-		cosmosClient: cosmosClient,
+	if azureCtx.cosmosClient != nil {
+		defer azureCtx.cosmosClient.Close()
 	}
 
 	app := sdk.FunctionApp()

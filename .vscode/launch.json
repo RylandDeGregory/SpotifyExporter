@@ -6,7 +6,7 @@
             "type": "go",
             "request": "attach",
             "mode": "local",
-            "processId": "app"
+            "processId": "${command:pickProcess}"
         }
     ]
 }

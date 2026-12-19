@@ -40,7 +40,7 @@ Currently, [`uploadBlobBuffer`](SpotifyExporter/azure.go#L96) calls [`newAzureBl
 ### Checklist
 - [x] In [SpotifyExporter/azure.go](SpotifyExporter/azure.go), wrap credential creation with `sync.OnceValues` (or initialize it once at startup) so one `*azIdentity.DefaultAzureCredential` is shared across the process.
 - [x] Cache the `*azBlob.Client` using `sync.OnceValues` so [`uploadBlobBuffer`](SpotifyExporter/azure.go#L96) reuses the same client and connection pool.
-- [x] Cache the `*azCosmos.Client` once, and optionally cache `*azCosmos.ContainerClient` instances per container name (`Library`, `Playlist`, `Following`, `RecentlyPlayed`) so each export reuses them.
+- [x] Initialize and cache the `*azCosmos.Client` once when `COSMOS_ENABLED=true`. Skip Cosmos initialization when disabled so missing Cosmos configuration does not block startup; explicit Cosmos export requests return a clear disabled error. Container clients can still be created once per export without network overhead.
 
 ### Concepts & Docs
 * [`sync.Once`](https://pkg.go.dev/sync#Once) & [`sync.OnceValues`](https://pkg.go.dev/sync#OnceValues) — Thread-safe lazy initialization (available since Go 1.21; this repo targets Go 1.27 in [SpotifyExporter/go.mod](SpotifyExporter/go.mod)) that guarantees initialization runs once even under concurrent requests.
@@ -61,18 +61,19 @@ Currently, [`uploadBlobBuffer`](SpotifyExporter/azure.go#L96) calls [`newAzureBl
 - [x] In [SpotifyExporter/azure.go](SpotifyExporter/azure.go), add a helper such as `uploadCosmosDocuments(ctx context.Context, containerName string, documents []cosmosDocument, concurrency int) error`:
   1. Fetch/reuse the `*azCosmos.ContainerClient` once before the loop.
   2. Create `g, gCtx := errgroup.WithContext(ctx)` and set a concurrency cap with `g.SetLimit(concurrency)` (start around `10`–`16` and tune against `429` throttling on the 1,000 RU/s Free Tier or Serverless config in [cosmos.bicep](infra/modules/cosmos.bicep); [`cosmosClientOptions`](SpotifyExporter/azure.go#L57) already configures `MaxRetries: 10`).
-  3. Loop over `documents` and submit each upsert via `g.Go(func() error { return uploadCosmosDocument(gCtx, containerClient, doc.ID, doc.Body) })`.
+  3. Loop over `documents` and submit each `containerClient.UpsertItem(gCtx, ...)` call via `g.Go`, returning any upload error from the worker.
   4. Return `g.Wait()`.
-- [x] Replace the sequential loops in:
-  - [`exportLibraryToCosmos`](SpotifyExporter/library.go#L172)
-  - [`exportPlaylistItemsToCosmos`](SpotifyExporter/playlist.go#L255)
-  - [`exportFollowedArtistsToCosmos`](SpotifyExporter/following.go#L146)
-  - [`exportRecentlyPlayedToCosmos`](SpotifyExporter/recentlyplayed.go#L195)
+- [x] Route Cosmos exports through [`exportToCosmos`](SpotifyExporter/azure.go), which uses the shared bounded [`uploadCosmosDocuments`](SpotifyExporter/azure.go) helper, in:
+  - [`getLibraryHandler`](SpotifyExporter/handlers.go#L55)
+  - [`getPlaylistHandler`](SpotifyExporter/handlers.go#L217)
+  - [`getFollowingHandler`](SpotifyExporter/handlers.go#L136)
+  - [`getRecentlyPlayedHandler`](SpotifyExporter/handlers.go#L306)
+  - [`spotifyUpdateWeekly`](SpotifyExporter/handlers.go#L387) and [`spotifyUpdateRecentlyPlayedHourly`](SpotifyExporter/handlers.go#L492)
 
 ### Concepts & Docs
 * [`golang.org/x/sync/errgroup`](https://pkg.go.dev/golang.org/x/sync/errgroup) — Coordinates a group of goroutines working on subtasks, returns the first non-nil error, cancels sibling goroutines via `WithContext`, and provides [`Group.SetLimit`](https://pkg.go.dev/golang.org/x/sync/errgroup#Group.SetLimit) to cap concurrent goroutines (acting as a built-in worker pool).
 * [Effective Go: Concurrency](https://go.dev/doc/effective_go#concurrency) — Core introduction to goroutines and why Go multiplexes many lightweight goroutines onto OS threads.
-* [`context` package](https://pkg.go.dev/context) — Passing `gCtx` into [`uploadCosmosDocument`](SpotifyExporter/azure.go#L111) ensures in-flight HTTP calls abort promptly if another worker fails or the Function request times out.
+* [`context` package](https://pkg.go.dev/context) — Passing `gCtx` to each upsert in [`uploadCosmosDocuments`](SpotifyExporter/azure.go) ensures in-flight HTTP calls abort promptly if another worker fails or the Function request times out.
 
 ---
 
