@@ -20,15 +20,18 @@ type azureServiceContext struct {
 	cosmosClient *azCosmos.Client
 }
 
-// newAzureServiceContext creates shared Azure clients, skipping Cosmos when disabled.
+// newAzureServiceContext creates shared Azure clients for enabled export destinations.
 func newAzureServiceContext() (*azureServiceContext, error) {
 	getAzureCredential := sync.OnceValues(newAzureCredential)
-	blobClient, err := newAzureBlobServiceClient(getAzureCredential)
-	if err != nil {
-		return nil, fmt.Errorf("creating Azure Blob client: %w", err)
+	az := &azureServiceContext{}
+	var err error
+	if getEnvBoolValue("STORAGE_ENABLED") {
+		az.blobClient, err = newBlobServiceClient(getAzureCredential)
+		if err != nil {
+			return nil, fmt.Errorf("creating Azure Blob client: %w", err)
+		}
 	}
 
-	az := &azureServiceContext{blobClient: blobClient}
 	if getEnvBoolValue("COSMOS_ENABLED") {
 		az.cosmosClient, err = newCosmosClient(getAzureCredential)
 		if err != nil {
@@ -62,11 +65,11 @@ func newAzureCredential() (*azIdentity.DefaultAzureCredential, error) {
 	return cred, nil
 }
 
-// newAzureBlobServiceClient creates an [azBlob.Client].
+// newBlobServiceClient creates an [azBlob.Client].
 //
 // It uses a connection string when one is configured and otherwise uses the
 // default Azure credential.
-func newAzureBlobServiceClient(getCred func() (*azIdentity.DefaultAzureCredential, error)) (*azBlob.Client, error) {
+func newBlobServiceClient(getCred func() (*azIdentity.DefaultAzureCredential, error)) (*azBlob.Client, error) {
 	// Prefer a connection string for use with the Azurite emulator.
 	if connectionString := os.Getenv("AZURE_STORAGE_CONNECTION_STRING"); connectionString != "" {
 		return azBlob.NewClientFromConnectionString(connectionString, nil)
@@ -134,6 +137,10 @@ func newCosmosContainerClient(cosmosClient *azCosmos.Client, containerName strin
 
 // uploadBlobBuffer uploads data to an Azure Blob Storage container.
 func (a *azureServiceContext) uploadBlobBuffer(ctx context.Context, containerName, blobName string, data []byte) error {
+	if a.blobClient == nil {
+		return fmt.Errorf("Blob export is disabled; set STORAGE_ENABLED=true to enable")
+	}
+
 	_, err := a.blobClient.UploadBuffer(ctx, containerName, blobName, data, nil)
 	if err != nil {
 		return fmt.Errorf("uploading blob %q to Azure Storage container %q: %w", blobName, containerName, err)
@@ -145,7 +152,7 @@ func (a *azureServiceContext) uploadBlobBuffer(ctx context.Context, containerNam
 // uploadCosmosDocuments upserts a slice of documents to an Azure Cosmos DB container.
 func (a *azureServiceContext) uploadCosmosDocuments(ctx context.Context, containerName string, documents []cosmosDocument, concurrency int) error {
 	if a.cosmosClient == nil {
-		return fmt.Errorf("Cosmos exports are disabled; set COSMOS_ENABLED=true to enable them")
+		return fmt.Errorf("Cosmos export is disabled; set COSMOS_ENABLED=true to enable it")
 	}
 
 	containerClient, err := newCosmosContainerClient(a.cosmosClient, containerName)

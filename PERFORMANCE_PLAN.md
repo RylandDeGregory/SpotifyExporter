@@ -39,7 +39,7 @@ Currently, [`uploadBlobBuffer`](SpotifyExporter/azure.go#L96) calls [`newAzureBl
 
 ### Checklist
 - [x] In [SpotifyExporter/azure.go](SpotifyExporter/azure.go), wrap credential creation with `sync.OnceValues` (or initialize it once at startup) so one `*azIdentity.DefaultAzureCredential` is shared across the process.
-- [x] Cache the `*azBlob.Client` using `sync.OnceValues` so [`uploadBlobBuffer`](SpotifyExporter/azure.go#L96) reuses the same client and connection pool.
+- [x] Initialize and cache the `*azBlob.Client` once when `STORAGE_ENABLED=true` so [`uploadBlobBuffer`](SpotifyExporter/azure.go) reuses the same client and connection pool. Skip Blob initialization when disabled so missing storage configuration does not block startup; explicit Blob export requests return a clear disabled error.
 - [x] Initialize and cache the `*azCosmos.Client` once when `COSMOS_ENABLED=true`. Skip Cosmos initialization when disabled so missing Cosmos configuration does not block startup; explicit Cosmos export requests return a clear disabled error. Container clients can still be created once per export without network overhead.
 
 ### Concepts & Docs
